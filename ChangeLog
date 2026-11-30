@@ -29,6 +29,7 @@ ChangeLog
     * WebSocket handshake asks for the prusa-connect subprotocol
     * A refused camera registration doesn't set the API or TOKEN condition,
       Connect local has no camera endpoints
+    * A WebSocket command whose JSON body is not an object is rejected
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3

@@ -704,6 +704,8 @@ class Printer:
             try:
                 data = json.loads(body)
             except json.JSONDecodeError:
+                data = None
+            if not isinstance(data, dict):
                 log.error("WS: invalid JSON body: %r", body)
                 self.event_cb(const.Event.REJECTED,
                               const.Source.CONNECT,
