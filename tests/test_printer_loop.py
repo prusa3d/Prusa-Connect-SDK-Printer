@@ -8,6 +8,7 @@ from urllib3.exceptions import ReadTimeoutError
 
 import prusa.connect.printer as printer_module
 from prusa.connect.printer import Printer, const, errors, models
+from prusa.connect.printer import ws as ws_module
 from prusa.connect.printer.models import (
     CameraRegister,
     Event,
@@ -64,10 +65,10 @@ class Clock:
 
 @pytest.fixture(name="clock")
 def fixture_clock(monkeypatch):
-    """Monotonic clock of the printer and the models under test control"""
+    """Monotonic clock of the WS reconnects and HTTP retries"""
     clock = Clock()
-    monkeypatch.setattr(printer_module, "monotonic", clock)
     monkeypatch.setattr(models, "monotonic", clock)
+    monkeypatch.setattr(ws_module, "monotonic", clock)
     return clock
 
 
@@ -366,7 +367,7 @@ def test_loop_step_ws_no_connection(printer):
 
 def test_ensure_ws_connected_backoff(printer, clock, monkeypatch):
     """Failed attempts wait longer and longer, success starts over"""
-    monkeypatch.setattr(printer_module.random, "uniform", lambda a, b: b)
+    monkeypatch.setattr(ws_module.random, "uniform", lambda a, b: b)
     printer.ws.fail_connect = True
     printer.ensure_ws_connected()
     waits = []
