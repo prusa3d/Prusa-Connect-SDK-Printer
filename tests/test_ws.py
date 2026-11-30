@@ -1,5 +1,10 @@
 """Tests for the WebSocket transport (PrinterWS) without real sockets"""
 import json
+import re
+import socket
+from base64 import b64encode
+from hashlib import sha1
+from threading import Thread
 from typing import Any, ClassVar, List
 from unittest.mock import Mock
 
@@ -69,6 +74,7 @@ def test_connect_and_send(app_cls):
     app = app_cls.instances[0]
     assert app.url == URL
     assert app.callbacks["header"] == ["Token: t", "Fingerprint: f"]
+    assert app.callbacks["subprotocols"] == ["prusa-connect"]
     assert app.run_kwargs == {"ping_interval": 30, "ping_timeout": 10}
     assert sock.connected
     assert sock.send({"a": 1})
@@ -160,3 +166,69 @@ def test_late_error_ignored(app_cls):
     old.callbacks["on_error"](old, error)
     assert sock.status_code is None
     assert sock.connected
+
+
+ACCEPT_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+
+
+class HandshakeServer:
+    """A local server answering one WebSocket handshake as told"""
+
+    def __init__(self, answer):
+        self.answer = answer  # "ok", "no_protocol" or an HTTP status
+        self.request = ""
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.url = f"ws://127.0.0.1:{self.server.getsockname()[1]}/p/ws"
+        self.thread = Thread(target=self.serve, daemon=True)
+        self.thread.start()
+
+    def serve(self):
+        """Read the handshake request and answer it"""
+        conn, _ = self.server.accept()
+        with conn:
+            while "\r\n\r\n" not in self.request:
+                self.request += conn.recv(1024).decode()
+            if isinstance(self.answer, int):
+                conn.sendall(f"HTTP/1.1 {self.answer} Refused\r\n"
+                             "Content-Length: 0\r\n\r\n".encode())
+                return
+            key = re.search(r"Sec-WebSocket-Key: (\S+)", self.request)[1]
+            # SHA-1 is what RFC 6455 prescribes for the accept key
+            digest = sha1((key + ACCEPT_GUID).encode())  # noqa: S324
+            accept = b64encode(digest.digest())
+            lines = [
+                "HTTP/1.1 101 Switching Protocols",
+                "Upgrade: websocket",
+                "Connection: Upgrade",
+                f"Sec-WebSocket-Accept: {accept.decode()}",
+            ]
+            if self.answer == "ok":
+                lines.append("Sec-WebSocket-Protocol: prusa-connect")
+            conn.sendall(("\r\n".join(lines) + "\r\n\r\n").encode())
+            conn.recv(1024)  # until the client closes
+
+    def close(self):
+        """Stop the server"""
+        self.server.close()
+        self.thread.join(timeout=5)
+
+
+@pytest.mark.parametrize(("answer", "connected", "status"), [
+    ("ok", True, None),
+    ("no_protocol", False, None),
+    (403, False, 403),
+])
+def test_real_handshake(monkeypatch, answer, connected, status):
+    """The subprotocol is asked for and a refusal keeps its status"""
+    monkeypatch.setattr(ws_module.const, "CONNECTION_TIMEOUT", 5)
+    server = HandshakeServer(answer)
+    sock = PrinterWS(Mock())
+    try:
+        sock.connect(server.url, {"Token": "t"})
+        assert sock.connected is connected
+        assert sock.status_code == status
+        assert "Sec-WebSocket-Protocol: prusa-connect\r\n" in server.request
+        assert "Token: t\r\n" in server.request
+    finally:
+        sock.disconnect()
+        server.close()
