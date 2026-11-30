@@ -373,6 +373,28 @@ class TestFileChanged:
                     ("/usb", True),
                 }
 
+    def test_burst_with_error(self, handler, queue, storage_dir):
+        """Changes applied before an error are still reported"""
+        process_events = handler.process_events
+
+        def failing(events):
+            process_events(events[:-1])
+            raise RuntimeError("failed")
+
+        for i in range(RESCAN_THRESHOLD + 5):
+            open(os.path.join(storage_dir, f"{i}.gcode"), "w").close()
+        with patch.object(handler, "process_events", failing):
+            with pytest.raises(RuntimeError):
+                handler()
+        event, = drain(queue)
+        assert event.data["new_path"] == "/PrusaLink gcodes"
+        assert event.data["rescan"] is True
+        assert handler.changed_paths is None
+
+    def test_rescan_for_detached_storage(self, handler, queue):
+        handler.send_rescan(["/gone/a.gcode"])
+        assert queue.empty()
+
     def test_small_change_is_not_rescan(self, handler, queue, storage_dir):
         for i in range(5):
             open(os.path.join(storage_dir, f"{i}.gcode"), "w").close()

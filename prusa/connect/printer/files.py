@@ -715,11 +715,11 @@ class InotifyHandler:
             self.changed_paths = []
             try:
                 self.process_events(events)
-                changed_paths, self.changed_paths = self.changed_paths, None
             finally:
-                self.changed_paths = None
-            if changed_paths:
-                self.send_rescan(changed_paths)
+                # the changes applied before an error must be reported too
+                changed_paths, self.changed_paths = self.changed_paths, None
+                if changed_paths:
+                    self.send_rescan(changed_paths)
         else:
             self.process_events(events)
 
