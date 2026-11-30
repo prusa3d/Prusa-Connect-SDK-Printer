@@ -80,15 +80,21 @@ def fixture_no_sleep(monkeypatch):
     return sleep
 
 
+@pytest.fixture(name="conditions")
+def _fixture_conditions():
+    """Reset the global conditions after the test"""
+    yield
+    for cond in (errors.INTERNET, errors.TOKEN, errors.API, errors.HTTP):
+        cond.ok = False
+
+
 @pytest.fixture(name="printer")
-def fixture_printer():
+def fixture_printer(conditions):  # noqa: ARG001
     """A printer with the connection set"""
     printer = Printer(const.PrinterType.I3MK3S, SN, FINGERPRINT)
     printer.set_connection(SERVER, TOKEN)
     printer.ws = FakeWS(printer.handle_ws_message)
-    yield printer
-    for cond in (errors.INTERNET, errors.TOKEN, errors.API, errors.HTTP):
-        cond.ok = False
+    return printer
 
 
 def step(printer, item):
@@ -344,6 +350,22 @@ def test_ensure_ws_connected(printer):
     printer.server = None
     printer.ensure_ws_connected()
     assert len(printer.ws.connect_calls) == 2
+
+
+def test_ensure_ws_connected_no_fingerprint(conditions):  # noqa: ARG001
+    """The WS waits for the fingerprint, Connect would refuse it with 401"""
+    printer = Printer(const.PrinterType.I3MK3S, SN)
+    printer.set_connection(SERVER, TOKEN)
+    printer.ws = FakeWS(printer.handle_ws_message)
+    errors.TOKEN.ok = True
+    printer.ensure_ws_connected()
+    assert printer.ws.connect_calls == []
+    assert errors.TOKEN.ok
+
+    printer.fingerprint = FINGERPRINT
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 1
+    assert printer.ws.connected
 
 
 @pytest.mark.parametrize("item", [
