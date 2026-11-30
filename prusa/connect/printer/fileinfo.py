@@ -4,11 +4,15 @@ Everything here reads the real disk, nothing is cached.
 """
 import os
 from os import W_OK, access, path
+from typing import TYPE_CHECKING
 
 from gcode_metadata import UnknownGcodeFileType, get_metadata
 
 from . import const
 from .command import CommandRejected
+
+if TYPE_CHECKING:
+    from .files import File
 
 # Maximum number of items of a folder, which can be sent in one FILE_INFO.
 # Larger folders are rejected with REASON_OVERSIZED.
@@ -21,7 +25,7 @@ REASON_OVERSIZED = "Oversized command"
 REASON_FORBIDDEN = "Forbidden path"
 
 
-def get_type_by_name(name: str, is_dir: bool):
+def get_type_by_name(name: str, is_dir: bool) -> const.FileType:
     """Return file type of file/folder by its name"""
     if is_dir:
         return const.FileType.FOLDER
@@ -46,7 +50,7 @@ def is_inside(os_path: str, storage_path: str) -> bool:
 
 
 def folder_info(virtual_path: str, storage_path: str, os_path: str,
-                stats) -> dict:
+                stats: os.stat_result) -> dict:
     """Return list of direct children of a folder"""
     children: list = []
     with os.scandir(os_path) as entries:
@@ -80,7 +84,7 @@ def folder_info(virtual_path: str, storage_path: str, os_path: str,
     }
 
 
-def file_info(virtual_path: str, os_path: str, stats) -> dict:
+def file_info(virtual_path: str, os_path: str, stats: os.stat_result) -> dict:
     """Return info and metadata of a file"""
     info = {
         "type": get_type_by_name(os_path, False).value,
@@ -105,13 +109,13 @@ def file_info(virtual_path: str, os_path: str, stats) -> dict:
     return info
 
 
-def node_info(virtual_path: str, node) -> dict:
+def node_info(virtual_path: str, node: "File") -> dict:
     """Return FILE_INFO data of a node of the tree (`files.File`).
 
     It is for storages which can't be read from the disk. Only the
     attributes stored in the node are available, there are no metadata.
     """
-    info = {
+    info: dict = {
         "type": get_type_by_name(node.name, node.is_dir).value,
         "path": virtual_path,
     }
