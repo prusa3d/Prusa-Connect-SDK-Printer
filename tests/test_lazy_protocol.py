@@ -75,6 +75,13 @@ class TestStorages:
         known = {"USB", "SD_CARD", "LINK", "OTHER", "LOCAL"}
         assert {item.value for item in const.StorageType} == known
 
+    @pytest.mark.parametrize("name", [".hidden", ".."])
+    def test_hidden_storage_is_not_supported(self, storage_dir, name):
+        """SEND_FILE_INFO would never reach a hidden storage"""
+        fs = Filesystem()
+        with pytest.raises(InvalidStorageError):
+            fs.from_dir(storage_dir, name)
+
     def test_mountpoints_are_top_level(self, fs):
         for storage in fs.storages():
             assert storage["mountpoint"].count("/") == 1
