@@ -26,6 +26,8 @@ class PrinterWS:
         self._thread: Optional[Thread] = None
         self._open_event = Event()
         self._send_lock = Lock()
+        # HTTP status of the refused handshake of the last connect()
+        self.status_code: Optional[int] = None
 
     @property
     def connected(self) -> bool:
@@ -38,9 +40,12 @@ class PrinterWS:
 
         Blocks until on_open fires or CONNECTION_TIMEOUT elapses.
         Safe to call when already connected — disconnects first.
+        When the server refuses the handshake, status_code holds
+        its HTTP status.
         """
         self.disconnect()
         self._open_event.clear()
+        self.status_code = None
 
         header_list = [
             f"{key}: {value}" for key, value in headers.items()
@@ -104,8 +109,12 @@ class PrinterWS:
     def _handle_message(self, _ws, message: str) -> None:
         self._on_message(message)
 
-    def _handle_error(self, _ws, error) -> None:
+    def _handle_error(self, app, error) -> None:
         log.error("WS error: %s", error)
+        # a late error of a previous connection must not be taken
+        if (app is self._ws
+                and isinstance(error, websocket.WebSocketBadStatusException)):
+            self.status_code = error.status_code
         self._open_event.set()  # unblock connect() if still waiting
 
     def _handle_close(self, _ws, close_code, close_msg) -> None:

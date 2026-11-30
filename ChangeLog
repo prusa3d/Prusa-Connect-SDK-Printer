@@ -23,6 +23,9 @@ ChangeLog
     * WebSocket reconnects when the server changes, not only the token
     * Register and camera register are retried after a network or server
       error, for at most 128 s
+    * A token refused on the WebSocket handshake sets the TOKEN condition
+      and is not tried again until set_connection or a new token; other
+      refusals set HTTP or API instead of INTERNET
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3

@@ -424,6 +424,55 @@ def test_loop_step_ws_backoff(printer, clock):  # noqa: ARG001
     assert printer.ws.sent == []
 
 
+@pytest.mark.parametrize("status", [401, 403])
+def test_ensure_ws_connected_token_refused(printer, clock, status):
+    """A refused token sets TOKEN and waits for a new one"""
+    printer.ws.fail_connect = True
+    printer.ws.refuse_status = status
+    errors.HTTP.ok = errors.TOKEN.ok = True
+    printer.ensure_ws_connected()
+    assert not errors.TOKEN.ok
+    assert errors.HTTP.ok
+    clock.now += 10 * const.WS_MAX_BACKOFF
+    step(printer, Telemetry(const.State.IDLE))
+    assert len(printer.ws.connect_calls) == 1
+    assert printer.ws.sent == []
+
+    printer.set_connection(SERVER, TOKEN)  # the same token again
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 2
+
+    printer.ws.fail_connect = False
+    printer.token = "new"
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 3
+    assert printer.ws.connected
+    printer.set_connection(SERVER, "new")  # no reconnect while connected
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 3
+
+
+@pytest.mark.parametrize(("status", "broken", "fine"), [
+    (None, errors.INTERNET, None),
+    (404, errors.API, errors.HTTP),
+    (503, errors.HTTP, errors.INTERNET),
+])
+def test_ensure_ws_connected_refused(printer, clock, status, broken, fine):
+    """Other refusals set their condition and are tried again later"""
+    printer.ws.fail_connect = True
+    printer.ws.refuse_status = status
+    errors.INTERNET.ok = status is None
+    errors.HTTP.ok = errors.TOKEN.ok = True
+    errors.API.ok = True
+    printer.ensure_ws_connected()
+    assert not broken.ok
+    if fine is not None:
+        assert fine.ok
+    clock.now += const.WS_MAX_BACKOFF
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 2
+
+
 def test_loop_step_ws_send_failed(printer):
     """HTTP is set when the connected socket fails to send"""
     printer.ws.fail_send = True

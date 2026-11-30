@@ -15,6 +15,7 @@ class FakeApp:
     """Replacement of websocket.WebSocketApp"""
     instances: ClassVar[List[Any]] = []
     opens = True  # the handshake succeeds
+    error = None  # handshake error reported instead of opening
 
     def __init__(self, url, **callbacks):
         self.url = url
@@ -28,7 +29,9 @@ class FakeApp:
     def run_forever(self, **kwargs):
         """Pretend to be the connection thread"""
         self.run_kwargs = kwargs
-        if FakeApp.opens:
+        if FakeApp.error is not None:
+            self.callbacks["on_error"](self, FakeApp.error)
+        elif FakeApp.opens:
             self.sock = Mock(connected=True)
             self.callbacks["on_open"](self)
 
@@ -46,6 +49,7 @@ def fixture_app_cls(monkeypatch):
     """Patch WebSocketApp, the connection opens as soon as it runs"""
     FakeApp.instances = []
     FakeApp.opens = True
+    FakeApp.error = None
     monkeypatch.setattr(ws_module.websocket, "WebSocketApp", FakeApp)
     return FakeApp
 
@@ -127,3 +131,32 @@ def test_callbacks(app_cls):
     sock._open_event.clear()  # pylint: disable=protected-access
     callbacks["on_error"](None, OSError("x"))
     assert sock._open_event.is_set()  # pylint: disable=protected-access
+
+
+def test_refused_status(app_cls):
+    """The status of a refused handshake is kept until the next connect"""
+    app_cls.error = ws_module.websocket.WebSocketBadStatusException("no", 403)
+    sock = PrinterWS(Mock())
+    sock.connect(URL, {})
+    assert not sock.connected
+    assert sock.status_code == 403
+
+    app_cls.error = OSError("unreachable")
+    sock.connect(URL, {})
+    assert sock.status_code is None
+    app_cls.error = None
+    sock.connect(URL, {})
+    assert sock.connected
+    assert sock.status_code is None
+
+
+def test_late_error_ignored(app_cls):
+    """An error of a previous connection doesn't change the status"""
+    sock = PrinterWS(Mock())
+    sock.connect(URL, {})
+    old = app_cls.instances[0]
+    sock.connect(URL, {})
+    error = ws_module.websocket.WebSocketBadStatusException("no", 401)
+    old.callbacks["on_error"](old, error)
+    assert sock.status_code is None
+    assert sock.connected
