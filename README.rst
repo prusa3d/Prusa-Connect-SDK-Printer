@@ -124,7 +124,8 @@ you set your own handlers.
                       storage_type=const.StorageType.SD_CARD)
 
 A storage is always mounted one level under the root, so the storage name
-can't be ``/`` or contain ``/``.
+can't be ``/`` or contain ``/``. It can't start with ``.`` either, because
+hidden files and folders are never listed.
 
 Events
 ------

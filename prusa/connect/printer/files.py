@@ -378,8 +378,8 @@ class Filesystem:
         :param system_space: Space taken by files not belonging to the user
         :raises InvalidStorageError
         : If the storage is already used,
-            or when it contains `self.sep` or when the `name` is empty or
-            `self.sep` only.
+            or when it contains `self.sep`, starts with `.` or when
+            the `name` is empty or `self.sep` only.
         """
         # pylint: disable=too-many-arguments
         # pylint: disable=too-many-positional-arguments
@@ -389,6 +389,10 @@ class Filesystem:
         if self.sep in name:
             msg = f"Storage cannot contain {self.sep}"
             raise InvalidStorageError(msg)
+
+        if name.startswith("."):
+            # hidden names are never resolved by SEND_FILE_INFO
+            raise InvalidStorageError("Storage cannot start with .")
 
         if name in self.storage_dict:
             raise InvalidStorageError(f"`{name}` is already used")
