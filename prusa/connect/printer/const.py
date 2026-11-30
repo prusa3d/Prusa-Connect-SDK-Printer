@@ -6,6 +6,7 @@ TIMESTAMP_PRECISION = 0.1  # 100ms
 CONNECTION_TIMEOUT = 10  # 10s
 WS_MAX_BACKOFF = 128  # s, longest wait between WS reconnects
 HTTP_RETRY_TIMEOUT = 128  # s, how long a failing HTTP request is retried
+WS_SUBPROTOCOL = "prusa-connect"  # required by Connect on the WS handshake
 CAMERA_WAIT_TIMEOUT = 3  # 3s
 ONE_SECOND_TIMEOUT = 1  # 1s
 GCODE_EXTENSIONS = (".gcode", ".gc", ".g", ".gco")

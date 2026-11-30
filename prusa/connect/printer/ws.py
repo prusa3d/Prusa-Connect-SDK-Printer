@@ -55,6 +55,7 @@ class PrinterWS:
         self._ws = websocket.WebSocketApp(
             url,
             header=header_list,
+            subprotocols=[const.WS_SUBPROTOCOL],
             on_open=self._handle_open,
             on_message=self._handle_message,
             on_error=self._handle_error,
