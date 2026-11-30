@@ -3,6 +3,8 @@ from typing import Callable, List, Optional
 
 from func_timeout import FunctionTimedOut, func_timeout  # type: ignore
 
+from prusa.connect.printer.ws import PrinterWS
+
 FINGERPRINT = "__fingerprint__"
 SN = "SN001002XP003"
 CONNECT_HOST = "server"
@@ -33,11 +35,11 @@ def ws_force_gcode_command(command_id: int, gcode: str) -> str:
     return f"F{command_id:08x}{gcode}"
 
 
-class FakeWS:
-    """Drop-in test double for PrinterWS — no real sockets, no threads."""
+class FakeWS(PrinterWS):
+    """PrinterWS without real sockets and threads, reconnects are real."""
 
     def __init__(self, on_message: Callable[[str], None]):
-        self._on_message = on_message
+        super().__init__(on_message)
         self.sent: List[dict] = []
         self.connect_calls: List[tuple] = []
         self._connected = False
@@ -45,7 +47,6 @@ class FakeWS:
         self.fail_connect = False  # set True to simulate connection failure
         # HTTP status of the refused handshake when fail_connect is set
         self.refuse_status: Optional[int] = None
-        self.status_code: Optional[int] = None
 
     @property
     def connected(self) -> bool:

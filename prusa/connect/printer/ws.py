@@ -1,8 +1,11 @@
 """WebSocket transport for Connect SDK — telemetry and events."""
 import json
+import random
 from logging import getLogger
+from math import inf
 from threading import Event, Lock, Thread
-from typing import Callable, Optional
+from time import monotonic
+from typing import Callable, Optional, Tuple
 
 import websocket  # type: ignore
 
@@ -28,12 +31,56 @@ class PrinterWS:
         self._send_lock = Lock()
         # HTTP status of the refused handshake of the last connect()
         self.status_code: Optional[int] = None
+        # (url, token) of the last connection attempt
+        self._target: Optional[Tuple[str, str]] = None
+        # Reconnect backoff: seconds of the last wait and when to try next
+        self._backoff = 0.0
+        self._retry_at = 0.0
 
     @property
     def connected(self) -> bool:
         """True when the WebSocket handshake completed and socket is open."""
         return (self._ws is not None and self._ws.sock is not None
                 and self._ws.sock.connected)
+
+    def ensure_connected(self, url: str, token: str,
+                         make_headers: Callable[[], dict]) -> bool:
+        """Connect when not connected or when url or token change.
+
+        Failed attempts in a row back off 1, 2, 4 ... WS_MAX_BACKOFF
+        seconds with jitter, a successful one starts over. A new url
+        or token is tried right away. A refused token (401, 403) is not
+        tried again until retry_now() or a new token.
+
+        make_headers is called only when connecting.
+        Returns True when a connection attempt was made.
+        """
+        target = (url, token)
+        if target != self._target:
+            self._target = target
+            self._backoff = 0.0
+            self._retry_at = 0.0
+        elif self.connected or monotonic() < self._retry_at:
+            return False
+
+        self.connect(url, make_headers())
+        if self.connected:
+            self._backoff = 0.0
+        elif self.status_code in (401, 403):
+            self._retry_at = inf
+            log.warning("WS token refused (%d), waiting for a new one",
+                        self.status_code)
+        else:
+            self._backoff = min(max(self._backoff * 2, 1.0),
+                                const.WS_MAX_BACKOFF)
+            wait = random.uniform(self._backoff / 2, self._backoff)
+            self._retry_at = monotonic() + wait
+            log.warning("WS connection failed, next attempt in %.1f s", wait)
+        return True
+
+    def retry_now(self) -> None:
+        """Let the next ensure_connected() try without waiting."""
+        self._retry_at = 0.0
 
     def connect(self, url: str, headers: dict) -> None:
         """(Re)connect to *url* using *headers* for the WS handshake.

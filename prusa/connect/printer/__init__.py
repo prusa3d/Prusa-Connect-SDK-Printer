@@ -5,13 +5,11 @@
 import configparser
 import json
 import os
-import random
 import re
 from logging import getLogger
-from math import inf
 from queue import Empty, Queue
-from time import monotonic, sleep, time
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from time import sleep, time
+from typing import Any, Callable, Dict, List, Optional
 
 from requests import RequestException, Session  # type: ignore
 from requests.exceptions import (
@@ -177,11 +175,6 @@ class Printer:
         self.camera_controller = CameraController(self.conn, self.server,
                                                   self.send_cb)
         self.ws = PrinterWS(self.handle_ws_message)
-        # (url, token) of the last connection attempt
-        self.__ws_target: Optional[Tuple[str, str]] = None
-        # Reconnect backoff: seconds of the last wait and when to try next
-        self.__ws_backoff = 0.0
-        self.__ws_retry_at = 0.0
         self.__running_loop = False
 
     @staticmethod
@@ -389,7 +382,7 @@ class Printer:
         self.server = server
         self.token = token
         self.camera_controller.server = server
-        self.__ws_retry_at = 0.0  # try now, even a refused token
+        self.ws.retry_now()  # even a refused token
         errors.TOKEN.ok = True
         TOKEN.state = CondState.OK
 
@@ -636,26 +629,16 @@ class Printer:
         return url.replace("http://", "ws://", 1) + "/p/ws"
 
     def ensure_ws_connected(self) -> None:
-        """Open (or reopen) the WS connection when server or token change.
+        """Connect the WS when needed, see PrinterWS.ensure_connected.
 
-        Failed attempts in a row back off 1, 2, 4 ... WS_MAX_BACKOFF
-        seconds with jitter, a successful one starts over. A new server
-        or token is tried right away. A refused token (401, 403) is not
-        tried again.
+        A failed attempt sets the condition of its cause.
         """
         if not self.server or not self.token:
             return
-        target = (self.ws_url(), self.token)
-        if target != self.__ws_target:
-            self.__ws_target = target
-            self.__ws_backoff = 0.0
-            self.__ws_retry_at = 0.0
-        elif self.ws.connected or monotonic() < self.__ws_retry_at:
+        if not self.ws.ensure_connected(self.ws_url(), self.token,
+                                        self.make_headers):
             return
-
-        self.ws.connect(target[0], self.make_headers())
         if self.ws.connected:
-            self.__ws_backoff = 0.0
             return
 
         status = self.ws.status_code
@@ -673,17 +656,8 @@ class Printer:
             if status in (401, 403):
                 errors.TOKEN.ok = False
                 TOKEN.state = CondState.NOK
-                self.__ws_retry_at = inf
-                log.warning("WS token refused (%d), waiting for a new one",
-                            status)
-                return
-            self.deduce_state_from_code(status)
-
-        self.__ws_backoff = min(max(self.__ws_backoff * 2, 1.0),
-                                const.WS_MAX_BACKOFF)
-        wait = random.uniform(self.__ws_backoff / 2, self.__ws_backoff)
-        self.__ws_retry_at = monotonic() + wait
-        log.warning("WS connection failed, next attempt in %.1f s", wait)
+            else:
+                self.deduce_state_from_code(status)
 
     def handle_ws_message(self, message: str) -> None:
         """Process a text frame pushed by the server over the WebSocket.
@@ -721,27 +695,12 @@ class Printer:
                           reason=self.NOT_INITIALISED_MSG)
             return
 
-        if msg_type in ('G', 'F'):
-            # Low-level GCode command; F prefix means force=True
-            force = msg_type == 'F'
+        args: Optional[List[Any]]
+        kwargs: Optional[Dict[str, Any]]
+        if msg_type in ('G', 'F'):  # GCode, F means forced
             command_name = const.Command.GCODE.value
-            log.debug("WS GCode command: id=%s force=%s", command_id, force)
-            try:
-                if self.command.check_state(command_id, command_name):
-                    self.command.accept(command_id,
-                                        command_name=command_name,
-                                        args=[body],
-                                        kwargs={"gcode": body},
-                                        force=force)
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                log.exception("")
-                self.event_cb(const.Event.REJECTED,
-                              const.Source.CONNECT,
-                              command_id=command_id,
-                              reason=str(exc))
-
-        elif msg_type == 'J':
-            # High-level JSON command — body is raw Connect HTTP response body
+            args, kwargs = [body], {"gcode": body}
+        elif msg_type == 'J':  # JSON body as the Connect HTTP response
             try:
                 data = json.loads(body)
             except json.JSONDecodeError:
@@ -751,25 +710,28 @@ class Printer:
                               command_id=command_id,
                               reason="Invalid JSON body")
                 return
-
             command_name = data.get("command", "")
-            log.debug("WS JSON command: id=%s cmd=%s", command_id,
-                      command_name)
-            try:
-                if self.command.check_state(command_id, command_name):
-                    self.command.accept(command_id,
-                                        command_name=command_name,
-                                        args=data.get("args"),
-                                        kwargs=data.get("kwargs"))
-            except Exception as exc:  # pylint: disable=broad-exception-caught
-                log.exception("")
-                self.event_cb(const.Event.REJECTED,
-                              const.Source.CONNECT,
-                              command_id=command_id,
-                              reason=str(exc))
-
+            args, kwargs = data.get("args"), data.get("kwargs")
         else:
             log.warning("WS: unknown message type: %r", msg_type)
+            return
+
+        force = msg_type == 'F'
+        log.debug("WS command: id=%s cmd=%s force=%s", command_id,
+                  command_name, force)
+        try:
+            if self.command.check_state(command_id, command_name):
+                self.command.accept(command_id,
+                                    command_name=command_name,
+                                    args=args,
+                                    kwargs=kwargs,
+                                    force=force)
+        except Exception as exc:  # pylint: disable=broad-exception-caught
+            log.exception("")
+            self.event_cb(const.Event.REJECTED,
+                          const.Source.CONNECT,
+                          command_id=command_id,
+                          reason=str(exc))
 
     def register(self):
         """Register the printer with Connect and return a registration
