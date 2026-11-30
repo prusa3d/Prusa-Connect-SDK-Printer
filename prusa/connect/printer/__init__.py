@@ -773,19 +773,27 @@ class Printer:
         return self.code
 
     def loop(self):
-        """Calls loop_step in a loop. Handles any unexpected Exceptions"""
+        """Calls loop_step in a loop. Handles any unexpected Exceptions.
+
+        The WebSocket is closed when the loop ends.
+        """
         self.__running_loop = True
-        while self.__running_loop:
-            try:
-                self.camera_controller.tick()
-            except Exception:  # pylint: disable=broad-exception-caught
-                log.exception(
-                    "Unexpected exception from the camera module caught in"
-                    " SDK loop!")
-            try:
-                self.loop_step()
-            except Exception:  # pylint: disable=broad-exception-caught
-                log.exception("Unexpected exception caught in SDK loop!")
+        try:
+            while self.__running_loop:
+                try:
+                    self.camera_controller.tick()
+                except Exception:  # pylint: disable=broad-exception-caught
+                    log.exception(
+                        "Unexpected exception from the camera module caught"
+                        " in SDK loop!")
+                try:
+                    self.loop_step()
+                except Exception:  # pylint: disable=broad-exception-caught
+                    log.exception("Unexpected exception caught in SDK loop!")
+        finally:
+            # Only this thread (re)opens the socket, so nothing can race
+            # the close here, unlike in stop_loop().
+            self.ws.disconnect()
 
     def loop_step(self):
         """

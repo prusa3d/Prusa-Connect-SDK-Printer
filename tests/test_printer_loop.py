@@ -232,6 +232,37 @@ def test_loop(printer):
     printer.loop_step.assert_called_once()
 
 
+def test_loop_closes_ws(printer):
+    """The WebSocket is closed when the loop stops and opens on a new loop"""
+
+    def stop_and_connect():
+        # Stop first, the loop would not end on an exception otherwise
+        printer.stop_loop()
+        printer.ensure_ws_connected()
+
+    printer.loop_step = Mock(side_effect=stop_and_connect)
+    printer.loop()
+    assert len(printer.ws.connect_calls) == 1
+    assert not printer.ws.connected
+
+    printer.loop()
+    assert len(printer.ws.connect_calls) == 2
+    assert not printer.ws.connected
+
+
+def test_loop_closes_ws_on_base_exception(printer):
+    """The WebSocket is closed even when the loop ends with an exception"""
+
+    def connect_and_interrupt():
+        printer.ensure_ws_connected()
+        raise KeyboardInterrupt
+
+    printer.loop_step = Mock(side_effect=connect_and_interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        printer.loop()
+    assert not printer.ws.connected
+
+
 def queued_events(printer):
     """Payloads of all events waiting in the queue"""
     events = []
