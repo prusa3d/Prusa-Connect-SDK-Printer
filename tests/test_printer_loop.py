@@ -180,9 +180,10 @@ def test_loop_step_register(printer):
     assert printer.queue.get_nowait() is retry
 
 
-@pytest.mark.parametrize("status", [200, 400, 500])
-def test_loop_step_camera_register(printer, status):
-    """The camera gets its token or the failure is logged"""
+@pytest.mark.parametrize("status", [200, 400, 403, 404, 500])
+def test_loop_step_camera_register(printer, status, caplog):
+    """The camera gets its token or the failure is logged once"""
+    errors.API.ok = True
     camera = Mock()
     item = CameraRegister.__new__(CameraRegister)
     LoopObject.__init__(item)
@@ -194,6 +195,10 @@ def test_loop_step_camera_register(printer, status):
     else:
         camera.set_token.assert_not_called()
     assert printer.queue.empty() is (status < 500)
+    assert errors.API.ok  # Connect local has no camera endpoints
+    assert errors.TOKEN.ok
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == (status != 200)
 
 
 @pytest.mark.parametrize(("status", "cond"), [(403, errors.TOKEN),

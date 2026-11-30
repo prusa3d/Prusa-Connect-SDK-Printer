@@ -27,6 +27,8 @@ ChangeLog
       and is not tried again until set_connection or a new token; other
       refusals set HTTP or API instead of INTERNET
     * WebSocket handshake asks for the prusa-connect subprotocol
+    * A refused camera registration doesn't set the API or TOKEN condition,
+      Connect local has no camera endpoints
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3
