@@ -4,6 +4,7 @@ from typing import Dict
 
 TIMESTAMP_PRECISION = 0.1  # 100ms
 CONNECTION_TIMEOUT = 10  # 10s
+WS_MAX_BACKOFF = 128  # s, longest wait between WS reconnects
 CAMERA_WAIT_TIMEOUT = 3  # 3s
 ONE_SECOND_TIMEOUT = 1  # 1s
 GCODE_EXTENSIONS = (".gcode", ".gc", ".g", ".gco")

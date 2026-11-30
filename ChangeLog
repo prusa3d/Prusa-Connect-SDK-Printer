@@ -18,6 +18,9 @@ ChangeLog
     * Fix cameras always starting at their maximum resolution instead of
       the configured one
     * Switch telemetry and events transport from HTTP to WebSocket
+    * WebSocket reconnects with backoff up to 128 s, restarted after
+      a successful connection; telemetry and events are dropped meanwhile
+    * WebSocket reconnects when the server changes, not only the token
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3
