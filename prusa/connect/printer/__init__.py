@@ -8,6 +8,7 @@ import os
 import random
 import re
 from logging import getLogger
+from math import inf
 from queue import Empty, Queue
 from time import monotonic, sleep, time
 from typing import Any, Callable, Dict, List, Optional, Tuple
@@ -388,6 +389,7 @@ class Printer:
         self.server = server
         self.token = token
         self.camera_controller.server = server
+        self.__ws_retry_at = 0.0  # try now, even a refused token
         errors.TOKEN.ok = True
         TOKEN.state = CondState.OK
 
@@ -638,7 +640,8 @@ class Printer:
 
         Failed attempts in a row back off 1, 2, 4 ... WS_MAX_BACKOFF
         seconds with jitter, a successful one starts over. A new server
-        or token is tried right away.
+        or token is tried right away. A refused token (401, 403) is not
+        tried again.
         """
         if not self.server or not self.token:
             return
@@ -654,6 +657,27 @@ class Printer:
         if self.ws.connected:
             self.__ws_backoff = 0.0
             return
+
+        status = self.ws.status_code
+        if status is None:  # no answer from the server
+            errors.INTERNET.ok = False
+            INTERNET.state = CondState.NOK
+        elif status >= 500:
+            errors.INTERNET.ok = True
+            INTERNET.state = CondState.OK
+            errors.HTTP.ok = False
+            HTTP.state = CondState.NOK
+        else:
+            errors.HTTP.ok = True
+            HTTP.state = CondState.OK
+            if status in (401, 403):
+                errors.TOKEN.ok = False
+                TOKEN.state = CondState.NOK
+                self.__ws_retry_at = inf
+                log.warning("WS token refused (%d), waiting for a new one",
+                            status)
+                return
+            self.deduce_state_from_code(status)
 
         self.__ws_backoff = min(max(self.__ws_backoff * 2, 1.0),
                                 const.WS_MAX_BACKOFF)
@@ -829,9 +853,6 @@ class Printer:
         if isinstance(item, (Telemetry, Event)):
             self.ensure_ws_connected()
             if not self.ws.connected:
-                # Can't reach server at all — network/internet issue
-                errors.INTERNET.ok = False
-                INTERNET.state = CondState.NOK
                 # Connect would ignore an old message anyway
                 log.debug("WS not connected, dropping item: %s", item)
                 return

@@ -1,5 +1,5 @@
 import json
-from typing import Callable, List
+from typing import Callable, List, Optional
 
 from func_timeout import FunctionTimedOut, func_timeout  # type: ignore
 
@@ -43,6 +43,9 @@ class FakeWS:
         self._connected = False
         self.fail_send = False  # set True to simulate send failure
         self.fail_connect = False  # set True to simulate connection failure
+        # HTTP status of the refused handshake when fail_connect is set
+        self.refuse_status: Optional[int] = None
+        self.status_code: Optional[int] = None
 
     @property
     def connected(self) -> bool:
@@ -50,8 +53,11 @@ class FakeWS:
 
     def connect(self, url: str, headers: dict) -> None:
         self.connect_calls.append((url, headers))
+        self.status_code = None
         if not self.fail_connect:
             self._connected = True
+        else:
+            self.status_code = self.refuse_status
 
     def disconnect(self) -> None:
         self._connected = False
