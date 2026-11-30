@@ -112,6 +112,9 @@ A storage which is not a folder on the disk (e.g. an SD card read through
 the printer) can be attached with your own tree of ``File`` objects and
 without the path. The SDK then answers ``SEND_FILE_INFO`` from the tree,
 which you keep up to date, and you report its changes by ``FILE_CHANGED``.
+The SDK doesn't create or delete files on such a storage, the commands
+``CREATE_FOLDER``, ``DELETE_FILE`` and ``DELETE_FOLDER`` fail on it unless
+you set your own handlers.
 
 .. code:: python
 
