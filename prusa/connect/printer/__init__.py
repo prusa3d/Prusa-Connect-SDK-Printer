@@ -908,13 +908,16 @@ class Printer:
                     camera_token = res.headers["Token"]
                     camera.set_token(camera_token)
                 else:
-                    log.warning(res.text)
+                    log.warning("Camera registration failed (%d): %s",
+                                res.status_code, res.text)
 
-            self.deduce_state_from_code(res.status_code)
-            if res.status_code > 400:
-                log.warning(res.text)
-            elif res.status_code == 400:
-                log.debug(res.text)
+            # Connect local has no camera endpoints, it doesn't break the API
+            if not isinstance(item, CameraRegister):
+                self.deduce_state_from_code(res.status_code)
+                if res.status_code > 400:
+                    log.warning(res.text)
+                elif res.status_code == 400:
+                    log.debug(res.text)
 
         if failed:
             self.retry_item(item)
