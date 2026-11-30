@@ -32,6 +32,7 @@ ChangeLog
     * A WebSocket command whose JSON body is not an object is rejected
     * WebSocket waits for the fingerprint instead of being refused as
       a wrong token
+    * The WebSocket is closed when the loop stops
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3
