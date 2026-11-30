@@ -631,9 +631,10 @@ class Printer:
     def ensure_ws_connected(self) -> None:
         """Connect the WS when needed, see PrinterWS.ensure_connected.
 
-        A failed attempt sets the condition of its cause.
+        A failed attempt sets the condition of its cause. Connect refuses
+        a handshake without the fingerprint, so it waits until it is set.
         """
-        if not self.server or not self.token:
+        if not self.server or not self.token or not self.fingerprint:
             return
         if not self.ws.ensure_connected(self.ws_url(), self.token,
                                         self.make_headers):
