@@ -73,7 +73,6 @@ MMU_SLOT_COUNTS: Dict[MMUType, int] = {
 class StorageType(Enum):
     """Storage Type"""
     LOCAL = 'LOCAL'
-    SDCARD = 'SDCARD'
     SD_CARD = 'SD_CARD'
     USB = 'USB'
     LINK = 'LINK'

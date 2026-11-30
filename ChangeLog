@@ -11,6 +11,8 @@ ChangeLog
         - Printer.attach has storage_type and system_space
         - Storage attached without a path (e.g. SD card) is answered
           from its own tree
+        - Storage types are USB, SD_CARD, LINK, OTHER and LOCAL;
+          StorageType.SDCARD is replaced by StorageType.SD_CARD
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

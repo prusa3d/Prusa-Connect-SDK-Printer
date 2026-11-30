@@ -70,6 +70,11 @@ class TestStorages:
         assert "files" not in storage
         assert "children" not in storage
 
+    def test_storage_types(self):
+        """Only the storage types known by Connect can be reported"""
+        known = {"USB", "SD_CARD", "LINK", "OTHER", "LOCAL"}
+        assert {item.value for item in const.StorageType} == known
+
     def test_mountpoints_are_top_level(self, fs):
         for storage in fs.storages():
             assert storage["mountpoint"].count("/") == 1
