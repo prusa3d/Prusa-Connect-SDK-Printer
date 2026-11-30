@@ -204,3 +204,24 @@ class TestCommandRejected:
         assert kwargs["reason"] == "File not found"
         assert kwargs["command_id"] == 42
         assert command.state is None
+
+    def test_reject_after_another_command(self):
+        """The rejection belongs to the command which was rejected"""
+        events = []
+
+        def event_cb(event, source, **kwargs):
+            events.append((event, kwargs))
+
+        command = Command(event_cb)
+
+        def handler(caller):
+            # a priority command was accepted while this one was running
+            caller.command_id = 43
+            raise CommandRejected("Oversized command")
+
+        command.handlers[const.Command.SEND_FILE_INFO] = handler
+        command.accept(42, const.Command.SEND_FILE_INFO.value, kwargs={})
+        command()
+        event, kwargs = events[-1]
+        assert event == const.Event.REJECTED
+        assert kwargs["command_id"] == 42
