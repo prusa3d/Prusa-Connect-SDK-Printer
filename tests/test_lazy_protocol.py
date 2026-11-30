@@ -409,6 +409,18 @@ class TestFileChanged:
         handler.send_rescan(["/gone/a.gcode"])
         assert queue.empty()
 
+    def test_storage_without_path_is_not_updated(self, handler, storage_dir):
+        """Changes on the disk don't belong to a storage without a path"""
+        handler.fs.attach("SD Card",
+                          File("SD Card", is_dir=True),
+                          "",
+                          use_inotify=False)
+        storage = handler.fs.storage_dict["SD Card"]
+        storage.last_updated = 0
+        open(os.path.join(storage_dir, "a.gcode"), "w").close()
+        handler()
+        assert storage.last_updated == 0
+
     def test_small_change_is_not_rescan(self, handler, queue, storage_dir):
         for i in range(5):
             open(os.path.join(storage_dir, f"{i}.gcode"), "w").close()
@@ -492,6 +504,33 @@ class TestTreeStorage:
         assert "read_only" not in storage
         assert "free_space" not in storage
         assert queue.get_nowait().data == storage
+
+    def test_system_space(self):
+        filesystem = Filesystem()
+        filesystem.attach("SD Card",
+                          File("SD Card", is_dir=True),
+                          "",
+                          use_inotify=False,
+                          system_space=1024)
+        assert filesystem.storages()[0]["system_space"] == 1024
+
+    @pytest.mark.parametrize("command", [
+        "create_folder",
+        "delete_file",
+        "delete_folder",
+    ])
+    def test_no_disk_commands(self, printer, tmp_path, monkeypatch, command):
+        """Nothing is done relative to the working directory"""
+        monkeypatch.chdir(tmp_path)
+        (tmp_path / "folder").mkdir()
+        tree = File("SD Card", is_dir=True)
+        tree.add("folder", is_dir=True, read_only=False)
+        printer.fs.attach("SD Card", tree, "", use_inotify=False)
+        kwargs = {"path": "/SD Card/folder", "force": True}
+        caller = SimpleNamespace(command_name=command, kwargs=kwargs)
+        with pytest.raises(FileNotFoundError):
+            getattr(printer, command)(caller)
+        assert (tmp_path / "folder").is_dir()
 
     def test_root_of_storage(self, sd):
         info = sd.file_info("/SD Card")

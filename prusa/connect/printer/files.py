@@ -295,18 +295,20 @@ class Storage:
         self.system_space = system_space
         self.last_updated = time()
 
-    def get_space_info(self):
-        """Returns free space of storage in bytes"""
+    def get_space_info(self) -> typing.Dict[str, int]:
+        """Returns free, total and system space of storage in bytes.
+
+        Free and total space are known only for a storage with an existing
+        path on the disk, system space only when it was set.
+        """
+        space_info = {}
         if self.path_storage and os.path.exists(self.path_storage):
             path_ = os.statvfs(self.path_storage)
-            free_space = path_.f_bavail * path_.f_bsize
-            total_space = path_.f_blocks * path_.f_bsize
-
-            space_info = {"free_space": free_space, "total_space": total_space}
-            if self.system_space is not None:
-                space_info["system_space"] = self.system_space
-            return space_info
-        return {}
+            space_info["free_space"] = path_.f_bavail * path_.f_bsize
+            space_info["total_space"] = path_.f_blocks * path_.f_bsize
+        if self.system_space is not None:
+            space_info["system_space"] = self.system_space
+        return space_info
 
     def to_dict(self):
         """Returns the description of the storage in the format for Connect.
@@ -733,7 +735,8 @@ class InotifyHandler:
                 continue
             parent_dir = self.wds[event.wd]
             for storage in self.fs.storage_dict.values():
-                if parent_dir.startswith(storage.path_storage):
+                if storage.path_storage and parent_dir.startswith(
+                        storage.path_storage):
                     storage.last_updated = time()
             for flag in flags.from_mask(event.mask):
                 # remove wds that are no longer needed
@@ -761,9 +764,13 @@ class InotifyHandler:
         split_path = normal_path.split(os.sep)
         split_path.remove('')
         try:
-            split_path[0] = self.fs.storage_dict[split_path[0]].path_storage
+            path_storage = self.fs.storage_dict[split_path[0]].path_storage
         except KeyError as error:
             raise FileNotFoundError("Storage doesn't exist.") from error
+        if not path_storage:
+            # never fall back to a path relative to the working directory
+            raise FileNotFoundError("Storage has no path on the disk.")
+        split_path[0] = path_storage
 
         return os.path.join(*split_path)
 
