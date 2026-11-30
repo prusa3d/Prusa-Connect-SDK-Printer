@@ -944,7 +944,7 @@ class InotifyHandler:
             data["rescan"] = True
         self.fs.connect_event(const.Event.FILE_CHANGED, data)
 
-    def send_rescan(self, changed_paths: typing.List[str]):
+    def send_rescan(self, changed_paths: typing.List[str]) -> None:
         """Send FILE_CHANGED with `rescan` instead of many events.
 
         There is one event for each storage with changes, because every
