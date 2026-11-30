@@ -7,7 +7,7 @@ from requests.exceptions import ConnectionError as RequestsConnectionError
 from urllib3.exceptions import ReadTimeoutError
 
 import prusa.connect.printer as printer_module
-from prusa.connect.printer import Printer, const, errors
+from prusa.connect.printer import Printer, const, errors, models
 from prusa.connect.printer.models import (
     CameraRegister,
     Event,
@@ -64,10 +64,19 @@ class Clock:
 
 @pytest.fixture(name="clock")
 def fixture_clock(monkeypatch):
-    """Monotonic clock of the printer under test control"""
+    """Monotonic clock of the printer and the models under test control"""
     clock = Clock()
     monkeypatch.setattr(printer_module, "monotonic", clock)
+    monkeypatch.setattr(models, "monotonic", clock)
     return clock
+
+
+@pytest.fixture(name="no_sleep", autouse=True)
+def fixture_no_sleep(monkeypatch):
+    """Retries don't wait in tests"""
+    sleep = Mock()
+    monkeypatch.setattr(printer_module, "sleep", sleep)
+    return sleep
 
 
 @pytest.fixture(name="printer")
@@ -108,11 +117,49 @@ def test_loop_step_skips(printer):
     (requests.RequestException(), errors.INTERNET),
     (RuntimeError(), errors.INTERNET),
 ])
-def test_loop_step_send_errors(printer, error, cond):
-    """Communication problems set the conditions"""
+def test_loop_step_send_errors(printer, no_sleep, error, cond):
+    """Communication problems set the conditions, the item is retried"""
     cond.ok = True
-    step(printer, FakeItem(error))
+    item = FakeItem(error)
+    step(printer, item)
     assert not cond.ok
+    assert printer.queue.get_nowait() is item
+    no_sleep.assert_called_once_with(1)
+
+
+@pytest.mark.parametrize(("status", "retried"), [(200, False), (404, False),
+                                                 (500, True), (503, True)])
+def test_loop_step_http_retry_status(printer, status, retried):
+    """Only a server error is retried"""
+    item = FakeItem(response(status))
+    step(printer, item)
+    assert printer.queue.empty() is not retried
+
+
+def test_loop_step_http_retry_expires(printer, clock):
+    """A request failing too long is given up"""
+    item = FakeItem(RequestsConnectionError())
+    step(printer, item)
+    clock.now += const.HTTP_RETRY_TIMEOUT
+    printer.loop_step()
+    assert printer.queue.get_nowait() is item
+    clock.now += 1
+    step(printer, item)
+    assert printer.queue.empty()
+
+
+def test_loop_step_http_retry_restarts(printer, clock):
+    """A response starts the retry time over"""
+    item = FakeItem(RequestsConnectionError())
+    step(printer, item)
+    clock.now += const.HTTP_RETRY_TIMEOUT
+    item.result = response(202)
+    step(printer, item)
+    assert item.failing_since is None
+    item.result = RequestsConnectionError()
+    clock.now += 1
+    step(printer, item)
+    assert printer.queue.get_nowait() is item
 
 
 def test_loop_step_register(printer):
@@ -146,6 +193,7 @@ def test_loop_step_camera_register(printer, status):
         camera.set_token.assert_called_with("t")
     else:
         camera.set_token.assert_not_called()
+    assert printer.queue.empty() is (status < 500)
 
 
 @pytest.mark.parametrize(("status", "cond"), [(403, errors.TOKEN),

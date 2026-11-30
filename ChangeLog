@@ -21,6 +21,8 @@ ChangeLog
     * WebSocket reconnects with backoff up to 128 s, restarted after
       a successful connection; telemetry and events are dropped meanwhile
     * WebSocket reconnects when the server changes, not only the token
+    * Register and camera register are retried after a network or server
+      error, for at most 128 s
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3

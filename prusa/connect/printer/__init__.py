@@ -847,6 +847,7 @@ class Printer:
 
         # --- HTTP path: Register and CameraRegister ---
         headers = self.make_headers(item.timestamp)
+        failed = True
         try:
             res = item.send(self.conn, self.server, headers)
         except ReadTimeoutError as err:
@@ -866,6 +867,9 @@ class Printer:
             INTERNET.state = CondState.NOK
             log.exception('Unhandled error')
         else:
+            failed = res.status_code >= 500
+            if not failed:
+                item.failing_since = None
             if isinstance(item, Register):
                 if res.status_code == 200:
                     self.token = res.headers["Token"]
@@ -890,6 +894,21 @@ class Printer:
                 log.warning(res.text)
             elif res.status_code == 400:
                 log.debug(res.text)
+
+        if failed:
+            self.retry_item(item)
+
+    def retry_item(self, item: LoopObject) -> None:
+        """Put a failed HTTP item back to the queue.
+
+        It is given up when it keeps failing longer than HTTP_RETRY_TIMEOUT.
+        """
+        if item.retry_expired():
+            log.warning("Giving up %s, failing for more than %d s",
+                        type(item).__name__, const.HTTP_RETRY_TIMEOUT)
+            return
+        self.queue.put(item)
+        sleep(1)
 
     @staticmethod
     def deduce_state_from_code(status_code):
