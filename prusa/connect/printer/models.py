@@ -1,6 +1,6 @@
 """Connect printer data models."""
 from logging import getLogger
-from time import time
+from time import monotonic, time
 from typing import Any, Callable, Dict, Optional, TypedDict
 
 from mypy_extensions import Arg, DefaultArg, KwArg
@@ -65,6 +65,15 @@ class LoopObject:
 
     def __init__(self, timestamp: Optional[float] = None):
         self.timestamp = get_timestamp(timestamp)
+        # monotonic time of the first failed attempt in a row
+        self.failing_since: Optional[float] = None
+
+    def retry_expired(self) -> bool:
+        """Note a failed attempt; True when it has failed for too long."""
+        now = monotonic()
+        if self.failing_since is None:
+            self.failing_since = now
+        return now - self.failing_since > const.HTTP_RETRY_TIMEOUT
 
     def send(self, conn: Session, server, headers):
         """A universal send function"""
