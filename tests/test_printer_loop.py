@@ -6,6 +6,7 @@ import requests
 from requests.exceptions import ConnectionError as RequestsConnectionError
 from urllib3.exceptions import ReadTimeoutError
 
+import prusa.connect.printer as printer_module
 from prusa.connect.printer import Printer, const, errors
 from prusa.connect.printer.models import (
     CameraRegister,
@@ -49,6 +50,24 @@ def response(status=200, headers=None, text=""):
     res.headers.update(headers or {})
     res._content = text.encode()  # pylint: disable=protected-access
     return res
+
+
+class Clock:
+    """Fake monotonic clock moved by the test"""
+
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+
+@pytest.fixture(name="clock")
+def fixture_clock(monkeypatch):
+    """Monotonic clock of the printer under test control"""
+    clock = Clock()
+    monkeypatch.setattr(printer_module, "monotonic", clock)
+    return clock
 
 
 @pytest.fixture(name="printer")
@@ -290,6 +309,71 @@ def test_loop_step_ws_no_connection(printer):
     step(printer, Telemetry(const.State.IDLE))
     assert printer.ws.sent == []
     assert not errors.INTERNET.ok
+
+
+def test_ensure_ws_connected_backoff(printer, clock, monkeypatch):
+    """Failed attempts wait longer and longer, success starts over"""
+    monkeypatch.setattr(printer_module.random, "uniform", lambda a, b: b)
+    printer.ws.fail_connect = True
+    printer.ensure_ws_connected()
+    waits = []
+    for _ in range(9):
+        start = clock.now
+        calls = len(printer.ws.connect_calls)
+        while len(printer.ws.connect_calls) == calls:
+            clock.now += 0.5
+            printer.ensure_ws_connected()
+        waits.append(clock.now - start)
+    assert waits == [1, 2, 4, 8, 16, 32, 64, 128, 128]
+
+    printer.ws.fail_connect = False
+    clock.now += const.WS_MAX_BACKOFF
+    printer.ensure_ws_connected()
+    assert printer.ws.connected
+    printer.ws.disconnect()
+    printer.ws.fail_connect = True
+    printer.ensure_ws_connected()
+    clock.now += 1
+    calls = len(printer.ws.connect_calls)
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == calls + 1
+
+
+@pytest.mark.parametrize(("name", "value"), [("token", "other"),
+                                             ("server", "http://other")])
+def test_ensure_ws_connected_new_target(printer, clock, name, value):
+    """A new server or token is tried without waiting, backoff starts over"""
+    printer.ws.fail_connect = True
+    for _ in range(3):
+        printer.ensure_ws_connected()
+        clock.now += const.WS_MAX_BACKOFF
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 4
+    setattr(printer, name, value)
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 5
+    assert printer.ws.connect_calls[-1][0] == printer.ws_url()
+    clock.now += 1
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 6
+
+    printer.ws.fail_connect = False
+    clock.now += const.WS_MAX_BACKOFF
+    printer.ensure_ws_connected()
+    setattr(printer, name, "x")
+    printer.ensure_ws_connected()
+    assert len(printer.ws.connect_calls) == 8
+    assert printer.ws.connected
+
+
+def test_loop_step_ws_backoff(printer, clock):  # noqa: ARG001
+    """Items are dropped without a connection attempt during the backoff"""
+    printer.ws.fail_connect = True
+    step(printer, Event(const.Event.FINISHED, const.Source.CONNECT))
+    step(printer, Telemetry(const.State.IDLE))
+    assert len(printer.ws.connect_calls) == 1
+    assert printer.queue.empty()
+    assert printer.ws.sent == []
 
 
 def test_loop_step_ws_send_failed(printer):

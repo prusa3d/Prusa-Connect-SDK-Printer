@@ -5,11 +5,12 @@
 import configparser
 import json
 import os
+import random
 import re
 from logging import getLogger
 from queue import Empty, Queue
-from time import sleep, time
-from typing import Any, Callable, Dict, List, Optional
+from time import monotonic, sleep, time
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from requests import RequestException, Session  # type: ignore
 from requests.exceptions import (
@@ -175,7 +176,11 @@ class Printer:
         self.camera_controller = CameraController(self.conn, self.server,
                                                   self.send_cb)
         self.ws = PrinterWS(self.handle_ws_message)
-        self.__ws_token: Optional[str] = None
+        # (url, token) of the last connection attempt
+        self.__ws_target: Optional[Tuple[str, str]] = None
+        # Reconnect backoff: seconds of the last wait and when to try next
+        self.__ws_backoff = 0.0
+        self.__ws_retry_at = 0.0
         self.__running_loop = False
 
     @staticmethod
@@ -629,13 +634,32 @@ class Printer:
         return url.replace("http://", "ws://", 1) + "/p/ws"
 
     def ensure_ws_connected(self) -> None:
-        """Open (or reopen) the WS connection when credentials change."""
+        """Open (or reopen) the WS connection when server or token change.
+
+        Failed attempts in a row back off 1, 2, 4 ... WS_MAX_BACKOFF
+        seconds with jitter, a successful one starts over. A new server
+        or token is tried right away.
+        """
         if not self.server or not self.token:
             return
-        if self.ws.connected and self.__ws_token == self.token:
+        target = (self.ws_url(), self.token)
+        if target != self.__ws_target:
+            self.__ws_target = target
+            self.__ws_backoff = 0.0
+            self.__ws_retry_at = 0.0
+        elif self.ws.connected or monotonic() < self.__ws_retry_at:
             return
-        self.ws.connect(self.ws_url(), self.make_headers())
-        self.__ws_token = self.token
+
+        self.ws.connect(target[0], self.make_headers())
+        if self.ws.connected:
+            self.__ws_backoff = 0.0
+            return
+
+        self.__ws_backoff = min(max(self.__ws_backoff * 2, 1.0),
+                                const.WS_MAX_BACKOFF)
+        wait = random.uniform(self.__ws_backoff / 2, self.__ws_backoff)
+        self.__ws_retry_at = monotonic() + wait
+        log.warning("WS connection failed, next attempt in %.1f s", wait)
 
     def handle_ws_message(self, message: str) -> None:
         """Process a text frame pushed by the server over the WebSocket.
@@ -808,7 +832,8 @@ class Printer:
                 # Can't reach server at all — network/internet issue
                 errors.INTERNET.ok = False
                 INTERNET.state = CondState.NOK
-                log.warning("WS not connected, dropping item: %s", item)
+                # Connect would ignore an old message anyway
+                log.debug("WS not connected, dropping item: %s", item)
                 return
             sent = self.ws.send(item.to_payload())
             if sent:
