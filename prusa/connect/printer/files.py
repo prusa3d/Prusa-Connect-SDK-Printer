@@ -17,7 +17,7 @@ from inotify_simple import INotify, flags  # type: ignore
 
 from . import const, fileinfo
 from .command import CommandRejected
-from .fileinfo import REASON_NOT_FOUND, get_type_by_name
+from .fileinfo import REASON_FORBIDDEN, REASON_NOT_FOUND, get_type_by_name
 from .models import EventCallback
 
 log = getLogger("connect-printer")
@@ -504,7 +504,9 @@ class Filesystem:
                 return fileinfo.folder_info(virtual_path, storage.path_storage
                                             or "", os_path, stats)
             return fileinfo.file_info(virtual_path, os_path, stats)
-        except (FileNotFoundError, NotADirectoryError) as err:
+        except PermissionError as err:
+            raise CommandRejected(REASON_FORBIDDEN) from err
+        except OSError as err:  # e.g. removed or replaced in the meantime
             raise CommandRejected(REASON_NOT_FOUND) from err
 
     def from_dir(self,

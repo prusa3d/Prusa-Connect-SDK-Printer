@@ -253,6 +253,20 @@ class TestFileInfo:
         with patch("prusa.connect.printer.fileinfo.MAX_FOLDER_ITEMS", 4):
             assert len(fs.file_info("/PrusaLink gcodes")["children"]) == 4
 
+    def test_permission_denied(self, fs, storage_dir):
+        os.mkdir(os.path.join(storage_dir, "locked"))
+        with patch("os.scandir", side_effect=PermissionError):
+            with pytest.raises(CommandRejected) as err:
+                fs.file_info("/PrusaLink gcodes/locked")
+        assert err.value.reason == "Forbidden path"
+
+    def test_disk_error(self, fs, storage_dir):
+        os.mkdir(os.path.join(storage_dir, "broken"))
+        with patch("os.scandir", side_effect=OSError):
+            with pytest.raises(CommandRejected) as err:
+                fs.file_info("/PrusaLink gcodes/broken")
+        assert err.value.reason == "File not found"
+
     def test_idempotent(self, fs, storage_dir, queue):
         self._make(storage_dir)
         queue.get_nowait()  # MEDIUM_INSERTED
