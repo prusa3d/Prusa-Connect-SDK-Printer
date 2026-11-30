@@ -116,12 +116,18 @@ class Command:
         self.new_cmd_evt.set()
         self.cmd_end_evt.clear()
 
-    def reject(self, source: const.Source, reason: str, **kwargs):
+    def reject(self,
+               source: const.Source,
+               reason: str,
+               command_id: Optional[int] = None,
+               **kwargs):
         """Reject command with some reason"""
         self.last_state = const.Event.REJECTED
+        if command_id is None:
+            command_id = self.command_id
         self.event_cb(self.last_state,
                       source,
-                      command_id=self.command_id,
+                      command_id=command_id,
                       reason=reason,
                       **kwargs)
         self.teardown()
@@ -188,7 +194,10 @@ class Command:
             kwargs = handler(self)
             return self.finish(command_id=command_id, **kwargs)
         except CommandRejected as err:
-            return self.reject(const.Source.CONNECT, reason=err.reason)
+            # Could have accepted another command, reject this one
+            return self.reject(const.Source.CONNECT,
+                               reason=err.reason,
+                               command_id=command_id)
         except Exception as err:  # pylint: disable=broad-except
             log.exception("")
             # Could have accepted another command,
