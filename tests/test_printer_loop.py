@@ -250,6 +250,8 @@ def test_ws_message_file_transfer_ignored(printer):
 @pytest.mark.parametrize(("message", "reason"), [
     ("Jxxxxxxxx{}", "Invalid command_id"),
     (f"J{1:08x}{{not json", "Invalid JSON body"),
+    (f"J{1:08x}[]", "Invalid JSON body"),
+    (f"J{1:08x}null", "Invalid JSON body"),
 ])
 def test_ws_message_rejected(printer, message, reason):
     """Malformed frames are rejected"""
