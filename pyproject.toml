@@ -1,8 +1,13 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "prusa.connect.sdk.printer"
 description = "Python printer library for PrusaConnect"
 readme = "README.rst"
-license = {text = "Freeware"}
+license = "LGPL-3.0-only"
+license-files = ["COPYING", "COPYING.LESSER"]
 
 authors = [
     {name = "Prusa Link Developers", email = "link@prusa3d.cz"},
@@ -18,7 +23,6 @@ classifiers = [
     "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
     "Natural Language :: English",
-    "License :: Freeware",
     "Operating System :: POSIX",
     "Programming Language :: Python :: 3",
     "Topic :: Software Development :: Libraries :: Python Modules",
