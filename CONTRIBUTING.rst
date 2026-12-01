@@ -150,5 +150,15 @@ Repository hygiene
 License
 -------
 
-By contributing you agree that your contribution is provided under the same
-terms as the project (see ``pyproject.toml``).
+The SDK is licensed under the GNU Lesser General Public License, version 3
+only (``LGPL-3.0-only``); see ``COPYING.LESSER`` and ``COPYING``.
+
+By submitting a contribution you agree that:
+
+- your contribution is licensed under the same license as the project;
+- you grant Prusa Research a.s. and its successors a perpetual, worldwide,
+  non-exclusive, royalty-free and irrevocable license to use, copy, modify,
+  distribute and sublicense your contribution, alone or as part of other
+  works, also under terms other than the project license;
+- you have the right to submit the contribution under these terms. If you
+  created it as part of your job, your employer has allowed you to do so.
