@@ -13,9 +13,6 @@ from . import const
 
 log = getLogger("connect-printer")
 
-# errors of a handshake that got no answer in time
-TIMEOUT_ERRORS = (websocket.WebSocketTimeoutException, TimeoutError)
-
 
 class PrinterWS:
     """Persistent WebSocket connection to Connect.
@@ -34,7 +31,8 @@ class PrinterWS:
         self._send_lock = Lock()
         # HTTP status of the refused handshake of the last connect()
         self.status_code: Optional[int] = None
-        # the last connect() got no answer in time
+        # the last connect() reached the server, which did not answer
+        # the handshake in time
         self.timed_out = False
         # (url, token) of the last connection attempt
         self._target: Optional[Tuple[str, str]] = None
@@ -93,8 +91,9 @@ class PrinterWS:
         Blocks until on_open fires or CONNECTION_TIMEOUT elapses.
         Safe to call when already connected — disconnects first.
         When the server refuses the handshake, status_code holds
-        its HTTP status. When it does not answer in time, timed_out
-        is True.
+        its HTTP status. When the server was reached (TCP and TLS),
+        but did not answer the handshake in time, timed_out is True.
+        A lookup or a connection that hangs is not a timeout of the server.
         """
         self.disconnect()
         self._open_event.clear()
@@ -127,8 +126,16 @@ class PrinterWS:
         self._thread.start()
 
         if not self._open_event.wait(timeout=const.CONNECTION_TIMEOUT):
-            self.timed_out = True
+            self.timed_out = self._socket_open()
             log.warning("WS connect timed out: %s", url)
+
+    def _socket_open(self) -> bool:
+        """True when the TCP (and TLS) connection to the server is open.
+
+        websocket-client sets the socket only after it connected.
+        """
+        app_sock = self._ws.sock if self._ws is not None else None
+        return getattr(app_sock, "sock", None) is not None
 
     def disconnect(self) -> None:
         """Close the WebSocket and wait for the background thread to stop."""
@@ -168,11 +175,9 @@ class PrinterWS:
     def _handle_error(self, app, error) -> None:
         log.error("WS error: %s", error)
         # a late error of a previous connection must not be taken
-        if app is self._ws:
-            if isinstance(error, websocket.WebSocketBadStatusException):
-                self.status_code = error.status_code
-            elif isinstance(error, TIMEOUT_ERRORS):
-                self.timed_out = True
+        if (app is self._ws
+                and isinstance(error, websocket.WebSocketBadStatusException)):
+            self.status_code = error.status_code
         self._open_event.set()  # unblock connect() if still waiting
 
     def _handle_close(self, _ws, close_code, close_msg) -> None:
