@@ -516,15 +516,22 @@ def test_ensure_ws_connected_token_refused(printer, clock, status):
     assert len(printer.ws.connect_calls) == 3
 
 
-@pytest.mark.parametrize(("status", "broken", "fine"), [
-    (None, errors.INTERNET, None),
-    (404, errors.API, errors.HTTP),
-    (503, errors.HTTP, errors.INTERNET),
+@pytest.mark.parametrize(("status", "time_out", "broken", "fine"), [
+    (None, False, errors.INTERNET, None),
+    (None, True, errors.HTTP, errors.INTERNET),
+    (404, False, errors.API, errors.HTTP),
+    (503, False, errors.HTTP, errors.INTERNET),
 ])
-def test_ensure_ws_connected_refused(printer, clock, status, broken, fine):
-    """Other refusals set their condition and are tried again later"""
+def test_ensure_ws_connected_refused(printer, clock, status, time_out, broken,
+                                     fine):
+    """Other refusals set their condition and are tried again later
+
+    A handshake that times out is Connect not answering, not a missing
+    internet connection.
+    """
     printer.ws.fail_connect = True
     printer.ws.refuse_status = status
+    printer.ws.time_out = time_out
     errors.INTERNET.ok = status is None
     errors.HTTP.ok = errors.TOKEN.ok = True
     errors.API.ok = True

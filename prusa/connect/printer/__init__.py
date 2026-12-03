@@ -643,7 +643,11 @@ class Printer:
             return
 
         status = self.ws.status_code
-        if status is None:  # no answer from the server
+        if status is None and self.ws.timed_out:
+            # Connect was reached, but it did not answer in time
+            errors.HTTP.ok = False
+            HTTP.state = CondState.NOK
+        elif status is None:  # the server could not be reached
             errors.INTERNET.ok = False
             INTERNET.state = CondState.NOK
         elif status >= 500:
