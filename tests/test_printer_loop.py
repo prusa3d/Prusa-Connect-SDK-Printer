@@ -126,15 +126,21 @@ def test_loop_step_skips(printer):
 ])
 def test_loop_step_send_errors(printer, no_sleep, error, cond):
     """Communication problems set the conditions, the item is retried"""
-    errors.INTERNET.ok = True
     cond.ok = True
     item = FakeItem(error)
     step(printer, item)
     assert not cond.ok
-    if cond is errors.HTTP:  # Connect is reachable, it just doesn't answer
-        assert errors.INTERNET.ok
     assert printer.queue.get_nowait() is item
     no_sleep.assert_called_once_with(1)
+
+
+@pytest.mark.usefixtures("no_sleep")
+def test_loop_step_read_timeout(printer):
+    """A read timeout is Connect not answering, the Internet works"""
+    errors.INTERNET.ok = False
+    step(printer, FakeItem(requests.ReadTimeout()))
+    assert errors.INTERNET.ok
+    assert not errors.HTTP.ok
 
 
 @pytest.mark.parametrize(("status", "retried"), [(200, False), (404, False),
@@ -516,14 +522,13 @@ def test_ensure_ws_connected_token_refused(printer, clock, status):
     assert len(printer.ws.connect_calls) == 3
 
 
-@pytest.mark.parametrize(("status", "time_out", "broken", "fine"), [
-    (None, False, errors.INTERNET, None),
-    (None, True, errors.HTTP, errors.INTERNET),
-    (404, False, errors.API, errors.HTTP),
-    (503, False, errors.HTTP, errors.INTERNET),
+@pytest.mark.parametrize(("status", "time_out", "conds"), [
+    (None, False, (errors.INTERNET, None)),
+    (None, True, (errors.HTTP, errors.INTERNET)),
+    (404, False, (errors.API, errors.HTTP)),
+    (503, False, (errors.HTTP, errors.INTERNET)),
 ])
-def test_ensure_ws_connected_refused(printer, clock, status, time_out, broken,
-                                     fine):
+def test_ensure_ws_connected_refused(printer, clock, status, time_out, conds):
     """Other refusals set their condition and are tried again later
 
     A handshake that times out is Connect not answering, not a missing
@@ -535,6 +540,9 @@ def test_ensure_ws_connected_refused(printer, clock, status, time_out, broken,
     errors.INTERNET.ok = status is None
     errors.HTTP.ok = errors.TOKEN.ok = True
     errors.API.ok = True
+    if time_out:  # Connect was reached, a former problem is gone
+        errors.INTERNET.ok = False
+    broken, fine = conds
     printer.ensure_ws_connected()
     assert not broken.ok
     if fine is not None:

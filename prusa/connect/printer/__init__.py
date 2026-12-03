@@ -15,7 +15,7 @@ from requests import RequestException, Session  # type: ignore
 from requests.exceptions import (
     ConnectionError as RequestsConnectionError,  # type: ignore
 )
-from requests.exceptions import Timeout  # type: ignore
+from requests.exceptions import ReadTimeout  # type: ignore
 
 from . import const, errors
 from .camera_controller import CameraController
@@ -645,6 +645,8 @@ class Printer:
         status = self.ws.status_code
         if status is None and self.ws.timed_out:
             # Connect was reached, but it did not answer in time
+            errors.INTERNET.ok = True
+            INTERNET.state = CondState.OK
             errors.HTTP.ok = False
             HTTP.state = CondState.NOK
         elif status is None:  # the server could not be reached
@@ -848,8 +850,10 @@ class Printer:
         failed = True
         try:
             res = item.send(self.conn, self.server, headers)
-        except Timeout as err:
+        except ReadTimeout as err:
             # Connect was reached, but it did not answer in time
+            errors.INTERNET.ok = True
+            INTERNET.state = CondState.OK
             errors.HTTP.ok = False
             HTTP.state = CondState.NOK
             log.error("Connect does not answer in time - %s", err)

@@ -33,10 +33,12 @@ ChangeLog
     * WebSocket waits for the fingerprint instead of being refused as
       a wrong token
     * The WebSocket is closed when the loop stops
-    * A request to Connect that times out sets the HTTP condition instead
-      of INTERNET, a slow Connect is not reported as missing internet
-    * A WebSocket handshake that times out sets the HTTP condition instead
-      of INTERNET too
+    * A request to Connect that times out waiting for the answer sets
+      the HTTP condition instead of INTERNET, and INTERNET is OK again:
+      a slow Connect is not reported as missing internet
+    * A WebSocket handshake that Connect does not answer in time sets
+      the HTTP condition instead of INTERNET too; a DNS lookup or
+      a connection that hangs is still INTERNET
     * A snapshot that cannot be sent to Connect is logged as a short
       warning instead of an unexpected error with a traceback
     * The INTERNET and HTTP conditions describe what they mean for Connect:
