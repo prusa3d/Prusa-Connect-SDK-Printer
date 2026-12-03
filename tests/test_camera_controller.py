@@ -3,6 +3,7 @@ from queue import Queue
 from unittest.mock import Mock
 
 import pytest
+import requests
 
 from prusa.connect.printer.camera_controller import CameraController
 from prusa.connect.printer.const import CameraBusy, TriggerScheme
@@ -127,16 +128,29 @@ def test_snapshot_loop(controller, status):
         set_token.assert_not_called()
 
 
-def test_snapshot_loop_exception(controller):
-    """An unexpected error does not kill the loop"""
+@pytest.mark.parametrize(("error", "traceback"), [
+    (ValueError(), True),
+    (requests.ReadTimeout("Read timed out"), False),
+    (requests.ConnectionError("refused"), False),
+])
+def test_snapshot_loop_exception(controller, caplog, error, traceback):
+    """An error does not kill the loop
+
+    A failed request is just a warning, without the traceback.
+    """
     item = Mock(camera_id="cam")
 
     def fail(*_):
         controller.stop()
-        raise ValueError
+        raise error
 
     item.send.side_effect = fail
     controller.snapshot_queue.put(item)
     run_loop(controller.snapshot_loop, timeout=2)
     item.send.assert_called_once()
     assert not controller._running
+    record = caplog.records[-1]
+    assert (record.exc_info is not None) is traceback
+    if not traceback:
+        assert record.levelname == "WARNING"
+        assert str(error) in record.getMessage()

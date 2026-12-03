@@ -37,6 +37,8 @@ ChangeLog
       of INTERNET, a slow Connect is not reported as missing internet
     * A WebSocket handshake that times out sets the HTTP condition instead
       of INTERNET too
+    * A snapshot that cannot be sent to Connect is logged as a short
+      warning instead of an unexpected error with a traceback
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3

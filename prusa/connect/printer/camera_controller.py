@@ -5,7 +5,7 @@ from queue import Empty, Queue
 from time import time
 from typing import Callable, Dict, Iterator, List, Optional, Set
 
-from requests import Session  # type: ignore
+from requests import RequestException, Session  # type: ignore
 
 from .camera import Camera, Snapshot
 from .const import (
@@ -183,6 +183,9 @@ class CameraController:
                     log.debug(res.text)
             except Empty:
                 continue
+            except RequestException as err:
+                # Connect is slow or unreachable, the next photo will try
+                log.warning("Failed to send a snapshot: %s", err)
             except Exception:  # pylint: disable=broad-except
                 log.exception(
                     "Unexpected exception caught in SDK snapshot loop!")
