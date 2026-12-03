@@ -103,8 +103,8 @@ INTERNET = ErrorState(
     "Internet", "DNS does not work, or there are other "
     "problems in communication to other hosts "
     "in the Internet.")
-HTTP = ErrorState("HTTP", "HTTP communication to Connect fails, there are "
-                  "5XX statuses",
+HTTP = ErrorState("HTTP", "Connect does not answer in time, or it answers "
+                  "with 5XX statuses.",
                   prev=INTERNET)
 # Signal if we have a token or not
 TOKEN = ErrorState("Token", "Printer has no valid token, "

@@ -267,8 +267,8 @@ INTERNET = Condition("Internet", "DNS does not work, or there are other "
                      "problems in communication to other hosts "
                      "in the Internet.",
                      priority=130)
-HTTP = Condition("HTTP", "HTTP communication to Connect fails, "
-                 "we're getting 5XX statuses",
+HTTP = Condition("HTTP", "Connect does not answer in time, "
+                 "or it answers with 5XX statuses.",
                  parent=INTERNET,
                  priority=120)
 # Signal if we have a token or not
