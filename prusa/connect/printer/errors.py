@@ -102,8 +102,8 @@ class ErrorState:
 INTERNET = ErrorState(
     "Internet", "Connect cannot be reached: DNS does not work, or "
     "there is no connection to the Internet.")
-HTTP = ErrorState("HTTP", "Connect does not answer in time, or it answers "
-                  "with 5XX statuses.",
+HTTP = ErrorState("HTTP", "The connection to Connect fails, it does not "
+                  "answer in time, or it answers with 5XX statuses.",
                   prev=INTERNET)
 # Signal if we have a token or not
 TOKEN = ErrorState("Token", "Printer has no valid token, "
