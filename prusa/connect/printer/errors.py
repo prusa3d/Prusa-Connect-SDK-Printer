@@ -100,9 +100,8 @@ class ErrorState:
 # Error chain representing a kind of semaphore signaling the status
 # of the connection to Connect
 INTERNET = ErrorState(
-    "Internet", "DNS does not work, or there are other "
-    "problems in communication to other hosts "
-    "in the Internet.")
+    "Internet", "Connect cannot be reached: DNS does not work, or "
+    "there is no connection to the Internet.")
 HTTP = ErrorState("HTTP", "Connect does not answer in time, or it answers "
                   "with 5XX statuses.",
                   prev=INTERNET)

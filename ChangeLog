@@ -39,6 +39,8 @@ ChangeLog
       of INTERNET too
     * A snapshot that cannot be sent to Connect is logged as a short
       warning instead of an unexpected error with a traceback
+    * The INTERNET and HTTP conditions describe what they mean for Connect:
+      it cannot be reached, or it does not answer in time
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3
