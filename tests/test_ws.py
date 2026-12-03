@@ -122,6 +122,27 @@ def test_connect_timeout(app_cls, monkeypatch):
     sock = PrinterWS(Mock())
     sock.connect(URL, {})
     assert not sock.connected
+    assert sock.timed_out
+    assert sock.status_code is None
+
+    app_cls.opens = True
+    sock.connect(URL, {})
+    assert sock.connected
+    assert not sock.timed_out
+
+
+@pytest.mark.parametrize("error", [
+    ws_module.websocket.WebSocketTimeoutException("timed out"),
+    TimeoutError("timed out"),
+])
+def test_timeout_error(app_cls, error):
+    """A timeout reported by the handshake is a timeout too"""
+    app_cls.error = error
+    sock = PrinterWS(Mock())
+    sock.connect(URL, {})
+    assert not sock.connected
+    assert sock.timed_out
+    assert sock.status_code is None
 
 
 def test_callbacks(app_cls):
@@ -150,6 +171,7 @@ def test_refused_status(app_cls):
     app_cls.error = OSError("unreachable")
     sock.connect(URL, {})
     assert sock.status_code is None
+    assert not sock.timed_out
     app_cls.error = None
     sock.connect(URL, {})
     assert sock.connected

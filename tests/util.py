@@ -47,6 +47,8 @@ class FakeWS(PrinterWS):
         self.fail_connect = False  # set True to simulate connection failure
         # HTTP status of the refused handshake when fail_connect is set
         self.refuse_status: Optional[int] = None
+        # the failed handshake timed out when fail_connect is set
+        self.time_out = False
 
     @property
     def connected(self) -> bool:
@@ -55,10 +57,12 @@ class FakeWS(PrinterWS):
     def connect(self, url: str, headers: dict) -> None:
         self.connect_calls.append((url, headers))
         self.status_code = None
+        self.timed_out = False
         if not self.fail_connect:
             self._connected = True
         else:
             self.status_code = self.refuse_status
+            self.timed_out = self.time_out
 
     def disconnect(self) -> None:
         self._connected = False

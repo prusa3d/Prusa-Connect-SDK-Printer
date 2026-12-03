@@ -35,6 +35,8 @@ ChangeLog
     * The WebSocket is closed when the loop stops
     * A request to Connect that times out sets the HTTP condition instead
       of INTERNET, a slow Connect is not reported as missing internet
+    * A WebSocket handshake that times out sets the HTTP condition instead
+      of INTERNET too
 
 0.8.2 (2025-05-05)
     * Bump requests to 2.32.3

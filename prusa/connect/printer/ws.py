@@ -13,6 +13,9 @@ from . import const
 
 log = getLogger("connect-printer")
 
+# errors of a handshake that got no answer in time
+TIMEOUT_ERRORS = (websocket.WebSocketTimeoutException, TimeoutError)
+
 
 class PrinterWS:
     """Persistent WebSocket connection to Connect.
@@ -31,6 +34,8 @@ class PrinterWS:
         self._send_lock = Lock()
         # HTTP status of the refused handshake of the last connect()
         self.status_code: Optional[int] = None
+        # the last connect() got no answer in time
+        self.timed_out = False
         # (url, token) of the last connection attempt
         self._target: Optional[Tuple[str, str]] = None
         # Reconnect backoff: seconds of the last wait and when to try next
@@ -88,11 +93,13 @@ class PrinterWS:
         Blocks until on_open fires or CONNECTION_TIMEOUT elapses.
         Safe to call when already connected — disconnects first.
         When the server refuses the handshake, status_code holds
-        its HTTP status.
+        its HTTP status. When it does not answer in time, timed_out
+        is True.
         """
         self.disconnect()
         self._open_event.clear()
         self.status_code = None
+        self.timed_out = False
 
         header_list = [
             f"{key}: {value}" for key, value in headers.items()
@@ -120,6 +127,7 @@ class PrinterWS:
         self._thread.start()
 
         if not self._open_event.wait(timeout=const.CONNECTION_TIMEOUT):
+            self.timed_out = True
             log.warning("WS connect timed out: %s", url)
 
     def disconnect(self) -> None:
@@ -160,9 +168,11 @@ class PrinterWS:
     def _handle_error(self, app, error) -> None:
         log.error("WS error: %s", error)
         # a late error of a previous connection must not be taken
-        if (app is self._ws
-                and isinstance(error, websocket.WebSocketBadStatusException)):
-            self.status_code = error.status_code
+        if app is self._ws:
+            if isinstance(error, websocket.WebSocketBadStatusException):
+                self.status_code = error.status_code
+            elif isinstance(error, TIMEOUT_ERRORS):
+                self.timed_out = True
         self._open_event.set()  # unblock connect() if still waiting
 
     def _handle_close(self, _ws, close_code, close_msg) -> None:
