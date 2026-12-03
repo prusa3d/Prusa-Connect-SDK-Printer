@@ -15,7 +15,7 @@ from requests import RequestException, Session  # type: ignore
 from requests.exceptions import (
     ConnectionError as RequestsConnectionError,  # type: ignore
 )
-from urllib3.exceptions import ReadTimeoutError  # type: ignore
+from requests.exceptions import Timeout  # type: ignore
 
 from . import const, errors
 from .camera_controller import CameraController
@@ -844,10 +844,11 @@ class Printer:
         failed = True
         try:
             res = item.send(self.conn, self.server, headers)
-        except ReadTimeoutError as err:
+        except Timeout as err:
+            # Connect was reached, but it did not answer in time
             errors.HTTP.ok = False
             HTTP.state = CondState.NOK
-            log.error("Experiencing connect communication problems - %s", err)
+            log.error("Connect does not answer in time - %s", err)
         except RequestsConnectionError as err:
             errors.HTTP.ok = False
             HTTP.state = CondState.NOK

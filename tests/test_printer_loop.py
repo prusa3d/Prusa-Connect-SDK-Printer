@@ -4,7 +4,6 @@ from unittest.mock import Mock
 import pytest
 import requests
 from requests.exceptions import ConnectionError as RequestsConnectionError
-from urllib3.exceptions import ReadTimeoutError
 
 import prusa.connect.printer as printer_module
 from prusa.connect.printer import Printer, const, errors, models
@@ -119,17 +118,21 @@ def test_loop_step_skips(printer):
 
 
 @pytest.mark.parametrize(("error", "cond"), [
-    (ReadTimeoutError(Mock(), "u", "m"), errors.HTTP),
+    (requests.ReadTimeout(), errors.HTTP),
+    (requests.ConnectTimeout(), errors.HTTP),
     (RequestsConnectionError(), errors.HTTP),
     (requests.RequestException(), errors.INTERNET),
     (RuntimeError(), errors.INTERNET),
 ])
 def test_loop_step_send_errors(printer, no_sleep, error, cond):
     """Communication problems set the conditions, the item is retried"""
+    errors.INTERNET.ok = True
     cond.ok = True
     item = FakeItem(error)
     step(printer, item)
     assert not cond.ok
+    if cond is errors.HTTP:  # Connect is reachable, it just doesn't answer
+        assert errors.INTERNET.ok
     assert printer.queue.get_nowait() is item
     no_sleep.assert_called_once_with(1)
 
