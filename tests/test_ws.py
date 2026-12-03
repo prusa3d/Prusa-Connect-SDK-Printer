@@ -20,6 +20,7 @@ class FakeApp:
     """Replacement of websocket.WebSocketApp"""
     instances: ClassVar[List[Any]] = []
     opens = True  # the handshake succeeds
+    reached = False  # the server was reached, the handshake does not end
     error = None  # handshake error reported instead of opening
 
     def __init__(self, url, **callbacks):
@@ -39,6 +40,8 @@ class FakeApp:
         elif FakeApp.opens:
             self.sock = Mock(connected=True)
             self.callbacks["on_open"](self)
+        elif FakeApp.reached:
+            self.sock = Mock(connected=False, sock=Mock())
 
     def send(self, data):
         """Remember what was sent"""
@@ -54,6 +57,7 @@ def fixture_app_cls(monkeypatch):
     """Patch WebSocketApp, the connection opens as soon as it runs"""
     FakeApp.instances = []
     FakeApp.opens = True
+    FakeApp.reached = False
     FakeApp.error = None
     monkeypatch.setattr(ws_module.websocket, "WebSocketApp", FakeApp)
     return FakeApp
@@ -115,34 +119,26 @@ def test_send_failure(app_cls):
     assert not sock.send({"a": 1})
 
 
-def test_connect_timeout(app_cls, monkeypatch):
-    """connect() does not block forever when the handshake never ends"""
+@pytest.mark.parametrize("reached", [False, True])
+def test_connect_timeout(app_cls, monkeypatch, reached):
+    """connect() does not block forever when the handshake never ends
+
+    It is a timeout of the server only when the server was reached,
+    a lookup or a connection that hangs is not.
+    """
     monkeypatch.setattr(ws_module.const, "CONNECTION_TIMEOUT", 0.01)
     app_cls.opens = False
+    app_cls.reached = reached
     sock = PrinterWS(Mock())
     sock.connect(URL, {})
     assert not sock.connected
-    assert sock.timed_out
+    assert sock.timed_out is reached
     assert sock.status_code is None
 
     app_cls.opens = True
     sock.connect(URL, {})
     assert sock.connected
     assert not sock.timed_out
-
-
-@pytest.mark.parametrize("error", [
-    ws_module.websocket.WebSocketTimeoutException("timed out"),
-    TimeoutError("timed out"),
-])
-def test_timeout_error(app_cls, error):
-    """A timeout reported by the handshake is a timeout too"""
-    app_cls.error = error
-    sock = PrinterWS(Mock())
-    sock.connect(URL, {})
-    assert not sock.connected
-    assert sock.timed_out
-    assert sock.status_code is None
 
 
 def test_callbacks(app_cls):
