@@ -11,6 +11,7 @@ import requests  # type: ignore
 
 from . import const
 from .const import CONNECTION_TIMEOUT, Event, Source, TransferType
+from .fileinfo import is_inside
 from .files import Filesystem
 from .models import EventCallback
 
@@ -316,20 +317,26 @@ class DownloadMgr:
         log.info("Starting download: %s", url)
         return retval
 
-    def to_os_path(self, path: str):
+    def to_os_path(self, path: str) -> str:
         """Translate virtual `destination` of self.fs to real OS path."""
         if not os.path.isabs(path):
             raise ValueError('Destination must be absolute')
-        storage_name = None
+        parts = path.split(self.fs.sep, 2)
+        if len(parts) < 3:
+            raise ValueError("Destination must be a file in a storage: `%s`" %
+                             path)
+        _, storage_name, rest = parts
         try:
-            _, storage_name, rest = path.split(self.fs.sep, 2)
             storage = self.fs.storage_dict[storage_name]
             if not storage.path_storage:
                 raise ValueError("Storage does not have path_storage.")
             path_storage = storage.path_storage.rstrip(self.fs.sep)
             os_path_ = self.fs.sep.join([path_storage, rest])
             os_path_ = normpath(os_path_)
-            if not os_path_.startswith(path_storage):
+            # not the storage itself, nor a folder next to it, which has
+            # the same beginning, nor outside through a symlink
+            if os_path_ == normpath(path_storage) \
+                    or not is_inside(os_path_, path_storage):
                 msg = "Destination is outside of defined path_storage for " \
                       "storage: %s"
                 raise ValueError(msg % storage_name)
