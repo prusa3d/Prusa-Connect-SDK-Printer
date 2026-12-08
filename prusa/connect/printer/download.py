@@ -407,11 +407,15 @@ class DownloadMgr:
             user_agent = self.headers.get("User-Agent")
             self.headers = {"User-Agent": user_agent}
 
-        res = requests.get(self.transfer.url,
-                           stream=True,
-                           headers=self.headers,
-                           timeout=CONNECTION_TIMEOUT)
+        with requests.get(self.transfer.url,
+                          stream=True,
+                          headers=self.headers,
+                          timeout=CONNECTION_TIMEOUT) as res:
+            self._save(res)
 
+    def _save(self, res: requests.Response):
+        """Check the response `res` and save its data into
+        `self.tmp_filename()`"""
         if res.status_code != 200:
             raise TransferAbortedError("Invalid status code: %s" %
                                        res.status_code)
@@ -419,10 +423,9 @@ class DownloadMgr:
 
         if mime_type and mime_type.lower() not in self.VALID_MIME_TYPES:
             raise TransferAbortedError("Invalid content type: %s" % mime_type)
-        self.transfer.size = res.headers.get('Content-Length')
-
-        if self.transfer.size is not None:
-            self.transfer.size = int(self.transfer.size)
+        content_length = res.headers.get('Content-Length')
+        if content_length is not None:
+            self.transfer.size = int(content_length)
 
         # pylint: disable=invalid-name
         log.debug("Save download to: %s (%s)", self.tmp_filename(),
@@ -444,6 +447,15 @@ class DownloadMgr:
 
         if not self.transfer.transferred:
             raise TransferAbortedError("Empty response")
+
+        # urllib3 older than 2.0 ends a connection closed too early without
+        # an error. Content-Length counts the bytes as sent, before
+        # a Content-Encoding is decoded, so compare the bytes read from
+        # the connection.
+        received = res.raw.tell()
+        if self.transfer.size is not None and received != self.transfer.size:
+            raise TransferAbortedError("Incomplete download: %s of %s bytes" %
+                                       (received, self.transfer.size))
 
     def tmp_filename(self):
         """Generate a temporary filename for download based on

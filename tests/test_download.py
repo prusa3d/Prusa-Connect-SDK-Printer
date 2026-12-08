@@ -1,4 +1,5 @@
 """Unit tests for Download manager and transfer info."""
+import gzip
 import os
 import queue
 import shutil
@@ -7,6 +8,7 @@ import threading
 import time
 
 import pytest
+import requests  # type: ignore
 import responses
 
 from prusa.connect.printer import Telemetry, const
@@ -312,3 +314,107 @@ def test_download_finished_cb(download_mgr, printer, gcode):
     assert item.event in (const.Event.TRANSFER_FINISHED,
                           const.Event.TRANSFER_STOPPED)
     assert item.transfer_id == download_mgr.transfer.transfer_id
+
+
+def transfer_events(printer):
+    """Return the events of the finished transfer from the printer queue."""
+    events = []
+    while not printer.queue.empty():
+        item = printer.queue.get_nowait()
+        if item.event in (const.Event.TRANSFER_FINISHED,
+                          const.Event.TRANSFER_STOPPED,
+                          const.Event.TRANSFER_ABORTED):
+            events.append(item)
+    return events
+
+
+def read_only(size):
+    """Return iter_content that ends after `size` bytes of the connection
+    without an error, like urllib3 older than 2.0 does when the connection
+    is closed too early."""
+
+    def iter_content(self, chunk_size=1, decode_unicode=False):
+        # pylint: disable=unused-argument
+        yield self.raw.read(size, decode_content=True)
+
+    return iter_content
+
+
+def download(download_mgr, url=GCODE_URL, to_print=True):
+    """Run one download and return what download_finished_cb got."""
+    finished = []
+    download_mgr.download_finished_cb = finished.append
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       url,
+                       to_print=to_print,
+                       to_select=False)
+    run_test_loop(download_mgr, timeout=.5)
+    return finished
+
+
+def test_download_incomplete(download_mgr, printer, gcode, monkeypatch):
+    """A response shorter than its Content-Length is not saved."""
+    monkeypatch.setattr(requests.Response, "iter_content", read_only(700))
+
+    finished = download(download_mgr)
+
+    events = transfer_events(printer)
+    assert [item.event for item in events] == \
+           [const.Event.TRANSFER_ABORTED]
+    assert events[0].reason == \
+           "Incomplete download: 700 of 1048576 bytes"
+    assert not finished
+    assert not os.path.exists(download_mgr.transfer.os_path)
+
+
+def gzip_gcode(rsps, data):
+    """Serve `data` compressed by gzip on GCODE_URL."""
+    body = gzip.compress(data)
+    rsps.add(responses.GET,
+             GCODE_URL,
+             body=body,
+             status=200,
+             content_type="application/octet-stream",
+             headers={
+                 "Content-Length": str(len(body)),
+                 "Content-Encoding": "gzip",
+             },
+             stream=True)
+    return body
+
+
+def test_download_content_encoding(download_mgr, printer):
+    """Content-Length of a compressed response is compared with
+    the compressed data, not with the decompressed ones."""
+    data = os.urandom(1000) * 100
+    with responses.RequestsMock() as rsps:
+        gzip_gcode(rsps, data)
+        finished = download(download_mgr)
+
+    events = transfer_events(printer)
+    assert [item.event for item in events] == \
+           [const.Event.TRANSFER_FINISHED]
+    assert finished
+    with open(download_mgr.transfer.os_path, 'rb') as file:
+        assert file.read() == data
+
+
+def test_download_content_encoding_incomplete(download_mgr, printer,
+                                              monkeypatch):
+    """A compressed response shorter than its Content-Length is not
+    saved."""
+    monkeypatch.setattr(requests.Response, "iter_content", read_only(500))
+    data = os.urandom(1000) * 100
+    with responses.RequestsMock() as rsps:
+        body = gzip_gcode(rsps, data)
+        finished = download(download_mgr)
+
+    events = transfer_events(printer)
+    assert [item.event for item in events] == \
+           [const.Event.TRANSFER_ABORTED]
+    received, _, size, _ = events[0].reason.split()[2:]
+    assert events[0].reason.startswith("Incomplete download:")
+    assert int(received) < int(size) == len(body)
+    assert not finished
+    assert not os.path.exists(download_mgr.transfer.os_path)

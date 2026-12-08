@@ -14,6 +14,8 @@ ChangeLog
           from its own tree
         - Storage types are USB, SD_CARD, LINK, OTHER and LOCAL;
           StorageType.SDCARD is replaced by StorageType.SD_CARD
+    * A download shorter than its Content-Length is aborted instead of
+      being saved (and printed) as a complete file
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one
