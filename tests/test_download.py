@@ -10,6 +10,7 @@ import pytest
 import responses
 
 from prusa.connect.printer import Telemetry, const
+from prusa.connect.printer.download import Transfer
 
 # pylint: disable=missing-function-docstring
 
@@ -283,6 +284,89 @@ def test_download_mgr_os_path(download_mgr):
 
     with pytest.raises(ValueError):
         download_mgr.to_os_path('/sdcard/../foo/one')
+
+
+def test_download_invalid_path_not_started(download_mgr, printer, gcode):
+    """A download to an invalid destination doesn't start, so the download
+    loop can't save it over the file of the previous download."""
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       GCODE_URL,
+                       to_print=False,
+                       to_select=False)
+    run_test_loop(download_mgr, timeout=.5)
+    previous = download_mgr.transfer.os_path
+
+    for path in ('/unknown/my_example.gcode', '/sdcard/../foo/one'):
+        with pytest.raises(ValueError):
+            download_mgr.start(const.TransferType.FROM_WEB,
+                               path,
+                               GCODE_URL,
+                               to_print=True,
+                               to_select=False)
+        assert not download_mgr.transfer.in_progress
+
+    assert download_mgr.transfer.os_path == previous
+
+
+def test_download_busy_rejected_before_path(download_mgr, gcode):
+    """A running transfer rejects a new one even with an invalid
+    destination."""
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       GCODE_URL,
+                       to_print=False,
+                       to_select=False)
+
+    item = download_mgr.start(const.TransferType.FROM_WEB,
+                              '/unknown/my_example.gcode',
+                              GCODE_URL,
+                              to_print=False,
+                              to_select=False)
+
+    assert item['event'] == const.Event.REJECTED
+    assert download_mgr.transfer.os_path == storage_path(
+        download_mgr.fs, 'my_example.gcode')
+
+
+def test_download_type_set_last(download_mgr):
+    """The download loop starts on the type of the transfer, so the type is
+    set after everything the download needs."""
+    seen = []
+
+    class RecordingTransfer(Transfer):
+        """Transfer remembering its data when its type is set."""
+
+        def __setattr__(self, name, value):
+            if name == 'type' and value != const.TransferType.NO_TRANSFER:
+                seen.append((self.os_path, self.path, self.url))
+            super().__setattr__(name, value)
+
+    download_mgr.transfer = RecordingTransfer()
+    download_mgr.transfer.os_path = storage_path(download_mgr.fs, 'old')
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       GCODE_URL,
+                       to_print=False,
+                       to_select=False)
+
+    assert seen == [(storage_path(download_mgr.fs,
+                                  'my_example.gcode'), DST, GCODE_URL)]
+
+
+def test_download_to_new_folder(download_mgr, printer, gcode):
+    """The folder of the destination is made by the download."""
+    folder = storage_path(download_mgr.fs, 'new/folder')
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       '/sdcard/new/folder/my_example.gcode',
+                       GCODE_URL,
+                       to_print=False,
+                       to_select=False)
+    assert not os.path.exists(folder)  # not before the download
+
+    run_test_loop(download_mgr, timeout=.5)
+
+    assert os.path.isfile(os.path.join(folder, 'my_example.gcode'))
 
 
 def test_download_finished_cb(download_mgr, printer, gcode):
