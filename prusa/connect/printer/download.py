@@ -137,8 +137,12 @@ class Transfer:
               to_select: Optional[bool] = None,
               start_cmd_id: Optional[int] = None,
               hash_: Optional[str] = None,
-              team_id: Optional[int] = None) -> dict:
-        """Set a new transfer type, if no transfer is in progress"""
+              team_id: Optional[int] = None,
+              os_path: Optional[str] = None) -> dict:
+        """Set a new transfer type, if no transfer is in progress.
+        `os_path` is where a download saves the file. The type is set last,
+        so the download loop never sees the data of the previous transfer
+        with the type of the new one."""
         # pylint: disable=too-many-arguments
         # pylint: disable=too-many-positional-arguments
 
@@ -158,16 +162,18 @@ class Transfer:
                 raise TransferRunningError
             self.reset()
 
+            if os_path is not None:
+                self.os_path = os_path
             self.start_cmd_id = start_cmd_id
             self.transfer_id = generate_transfer_id()
             self.start_time = time.monotonic()
-            self.type = type_
             self.path = path
             self.url = url
             self.to_print = to_print
             self.to_select = to_select
             self.hash = hash_
             self.team_id = team_id
+            self.type = type_  # the download loop starts on this
             self.started_cb()
 
             retval = self.to_dict()
@@ -284,31 +290,30 @@ class DownloadMgr:
         """
         # pylint: disable=too-many-arguments
         # pylint: disable=too-many-positional-arguments
-        # Check if no other transfer is running
-        retval = {}
+        busy = {
+            "event": Event.REJECTED,
+            "source": Source.CONNECT,
+            "reason": "Another transfer in progress",
+        }
+        if self.transfer.in_progress:
+            return busy
+        # transform destination to OS path and validate it before the
+        # transfer starts, so an invalid one doesn't start any
+        os_path = self.to_os_path(path)
         try:
-            retval = self.transfer.start(type_, path, url, to_print, to_select,
-                                         start_cmd_id, hash_, team_id)
+            retval = self.transfer.start(type_,
+                                         path,
+                                         url,
+                                         to_print,
+                                         to_select,
+                                         start_cmd_id,
+                                         hash_,
+                                         team_id,
+                                         os_path=os_path)
         except TransferRunningError:
-            return {
-                "event": Event.REJECTED,
-                "source": Source.CONNECT,
-                "reason": "Another transfer in progress",
-            }
+            return busy
 
         log.info("Starting download: %s", url)
-
-        # transform destination to OS path and validate
-        self.transfer.os_path = self.to_os_path(path)
-        # make dir (in case filename contains a subdir)
-        dir_ = None
-        # This needs refactoring
-        try:
-            dir_ = dirname(self.transfer.os_path)
-            os.makedirs(dir_)
-        except FileExistsError:
-            log.debug("%s already exists", dir_)
-
         return retval
 
     def to_os_path(self, path: str):
@@ -421,6 +426,8 @@ class DownloadMgr:
         # pylint: disable=invalid-name
         log.debug("Save download to: %s (%s)", self.tmp_filename(),
                   self.transfer.url)
+        # make dir (in case filename contains a subdir)
+        os.makedirs(dirname(self.transfer.os_path), exist_ok=True)
 
         with open(self.tmp_filename(), 'wb') as f:
             self.event_cb(Event.TRANSFER_INFO, Source.WUI, **self.info())
