@@ -286,6 +286,41 @@ def test_download_mgr_os_path(download_mgr):
         download_mgr.to_os_path('/sdcard/../foo/one')
 
 
+@pytest.mark.parametrize("path", [
+    "/sdcard",
+    "/sdcard/",
+    "/sdcard/folder/..",
+    "/unknown/one",
+])
+def test_download_mgr_os_path_not_file(download_mgr, path):
+    """The destination must be a file inside of a known storage."""
+    with pytest.raises(ValueError):
+        download_mgr.to_os_path(path)
+
+
+def test_download_mgr_os_path_sibling(download_mgr):
+    """A folder next to the storage, which has the same beginning, is
+    outside of it."""
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    name = os.path.basename(storage.rstrip(os.sep))
+    os.mkdir(storage.rstrip(os.sep) + '-old')
+
+    try:
+        with pytest.raises(ValueError):
+            download_mgr.to_os_path(f'/sdcard/../{name}-old/one')
+    finally:
+        os.rmdir(storage.rstrip(os.sep) + '-old')
+
+
+def test_download_mgr_os_path_symlink(download_mgr):
+    """A symlink can't lead the destination outside of the storage."""
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    with tempfile.TemporaryDirectory() as outside:
+        os.symlink(outside, os.path.join(storage, 'link'))
+        with pytest.raises(ValueError):
+            download_mgr.to_os_path('/sdcard/link/one')
+
+
 def test_download_invalid_path_not_started(download_mgr, printer, gcode):
     """A download to an invalid destination doesn't start, so the download
     loop can't save it over the file of the previous download."""
