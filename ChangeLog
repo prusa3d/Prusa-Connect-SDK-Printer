@@ -16,6 +16,9 @@ ChangeLog
           StorageType.SDCARD is replaced by StorageType.SD_CARD
     * A download shorter than its Content-Length is aborted instead of
       being saved (and printed) as a complete file
+    * The partial file of a stopped or aborted download is removed
+    * A download aborted because of the printed file or stopped after
+      its last data doesn't report TRANSFER_FINISHED anymore
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

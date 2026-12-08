@@ -12,6 +12,7 @@ import requests  # type: ignore
 import responses
 
 from prusa.connect.printer import Telemetry, const
+from prusa.connect.printer.download import Transfer
 
 # pylint: disable=missing-function-docstring
 
@@ -206,6 +207,10 @@ def test_telemetry_sends_download_info(printer, gcode, download_mgr):
             assert "transfer_transferred" in telemetry
 
             download_mgr._running_loop = False
+            # wait for the loop to clean up before the fixture removes
+            # the directory
+            loop.join(timeout=5)
+            assert not loop.is_alive()
             break
     else:
         assert 0, "test failed, `break` was not reached"
@@ -232,6 +237,10 @@ def test_printed_file_cb(download_mgr, printer, gcode):
     assert item.event == const.Event.TRANSFER_ABORTED
     assert item.source == const.Source.CONNECT
     assert item.transfer_id == download_mgr.transfer.transfer_id
+
+    with pytest.raises(queue.Empty):  # no TRANSFER_FINISHED
+        printer.queue.get_nowait()
+    assert not os.path.exists(download_mgr.tmp_filename())
 
 
 def test_download_twice_in_a_row(gcode, download_mgr, printer):
@@ -366,6 +375,7 @@ def test_download_incomplete(download_mgr, printer, gcode, monkeypatch):
            "Incomplete download: 700 of 1048576 bytes"
     assert not finished
     assert not os.path.exists(download_mgr.transfer.os_path)
+    assert not os.path.exists(download_mgr.tmp_filename())
 
 
 def gzip_gcode(rsps, data):
@@ -418,3 +428,42 @@ def test_download_content_encoding_incomplete(download_mgr, printer,
     assert int(received) < int(size) == len(body)
     assert not finished
     assert not os.path.exists(download_mgr.transfer.os_path)
+
+
+def test_download_stopped_after_last_chunk(download_mgr, printer, gcode,
+                                           monkeypatch):
+    """A transfer stopped after its data were read is not finished."""
+    save = download_mgr._save
+
+    def save_and_stop(res):
+        save(res)
+        download_mgr.transfer.stop()
+
+    monkeypatch.setattr(download_mgr, "_save", save_and_stop)
+
+    finished = download(download_mgr)
+
+    events = transfer_events(printer)
+    assert [item.event for item in events] == \
+           [const.Event.TRANSFER_STOPPED]
+    assert not finished
+    assert not os.path.exists(download_mgr.transfer.os_path)
+    assert not os.path.exists(download_mgr.tmp_filename())
+
+
+def test_remove_tmp_file_without_destination(download_mgr):
+    """Nothing is removed when the download has no destination yet."""
+    download_mgr.transfer = Transfer()
+    download_mgr.remove_tmp_file()  # must not raise
+
+
+def test_remove_tmp_file_error(download_mgr, caplog):
+    """A temporary file that can't be removed is only logged."""
+    download_mgr.transfer.path = DST
+    download_mgr.transfer.os_path = download_mgr.to_os_path(DST)
+    os.mkdir(download_mgr.tmp_filename())  # os.remove fails on a directory
+
+    download_mgr.remove_tmp_file()
+
+    assert os.path.isdir(download_mgr.tmp_filename())
+    assert "Can't remove" in caplog.text

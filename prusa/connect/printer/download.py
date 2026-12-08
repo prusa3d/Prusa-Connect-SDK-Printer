@@ -335,30 +335,19 @@ class DownloadMgr:
 
     def loop(self):
         """Infinite download loop"""
-        # pylint: disable=too-many-nested-blocks
         self._running_loop = True
         while self._running_loop:
             if self.transfer.type in DOWNLOAD_TYPES:
                 try:
                     self.download()
+                    if self.transfer.stop_ts:
+                        raise TransferStoppedError("Transfer was stopped")
                     abs_fn = abspath(self.transfer.os_path)
-                    if self.transfer.stop_ts:  # download was stopped
-                        tmp_fn = self.tmp_filename()
-                        if os.path.exists(tmp_fn):
-                            os.remove(tmp_fn)
-                    else:
-                        if self.printed_file_cb() != abs_fn:
-                            os.rename(self.tmp_filename(), abs_fn)
-                        else:
-                            msg = "Gcode being printed would be" \
-                                  "overwritten by downloaded file -> aborting."
-                            self.event_cb(
-                                Event.TRANSFER_ABORTED,
-                                Source.CONNECT,
-                                reason=msg,
-                                path=self.transfer.path,
-                                transfer_id=self.transfer.transfer_id,
-                                start_cmd_id=self.transfer.start_cmd_id)
+                    if self.printed_file_cb() == abs_fn:
+                        raise TransferAbortedError(
+                            "Gcode being printed would be overwritten by "
+                            "downloaded file -> aborting.")
+                    os.rename(self.tmp_filename(), abs_fn)
 
                     self.event_cb(Event.TRANSFER_FINISHED,
                                   Source.CONNECT,
@@ -368,6 +357,7 @@ class DownloadMgr:
                     self.download_finished_cb(self.transfer)
 
                 except TransferStoppedError:
+                    self.remove_tmp_file()
                     self.event_cb(Event.TRANSFER_STOPPED,
                                   Source.CONNECT,
                                   path=self.transfer.path,
@@ -376,6 +366,7 @@ class DownloadMgr:
 
                 except Exception as err:  # pylint: disable=broad-except
                     log.error(err)
+                    self.remove_tmp_file()
                     self.event_cb(Event.TRANSFER_ABORTED,
                                   Source.CONNECT,
                                   reason=str(err),
@@ -456,6 +447,18 @@ class DownloadMgr:
         if self.transfer.size is not None and received != self.transfer.size:
             raise TransferAbortedError("Incomplete download: %s of %s bytes" %
                                        (received, self.transfer.size))
+
+    def remove_tmp_file(self):
+        """Remove the temporary file of an unfinished download."""
+        if getattr(self.transfer, 'os_path', None) is None:
+            return  # the download did not get to its destination
+        tmp_fn = self.tmp_filename()
+        try:
+            os.remove(tmp_fn)
+        except FileNotFoundError:
+            pass
+        except OSError as err:
+            log.warning("Can't remove %s: %s", tmp_fn, err)
 
     def tmp_filename(self):
         """Generate a temporary filename for download based on
