@@ -11,6 +11,7 @@ import requests  # type: ignore
 
 from . import const
 from .const import CONNECTION_TIMEOUT, Event, Source, TransferType
+from .fileinfo import is_inside
 from .files import Filesystem
 from .models import EventCallback
 
@@ -137,8 +138,12 @@ class Transfer:
               to_select: Optional[bool] = None,
               start_cmd_id: Optional[int] = None,
               hash_: Optional[str] = None,
-              team_id: Optional[int] = None) -> dict:
-        """Set a new transfer type, if no transfer is in progress"""
+              team_id: Optional[int] = None,
+              os_path: Optional[str] = None) -> dict:
+        """Set a new transfer type, if no transfer is in progress.
+        `os_path` is where a download saves the file. The type is set last,
+        so the download loop never sees the data of the previous transfer
+        with the type of the new one."""
         # pylint: disable=too-many-arguments
         # pylint: disable=too-many-positional-arguments
 
@@ -158,16 +163,18 @@ class Transfer:
                 raise TransferRunningError
             self.reset()
 
+            if os_path is not None:
+                self.os_path = os_path
             self.start_cmd_id = start_cmd_id
             self.transfer_id = generate_transfer_id()
             self.start_time = time.monotonic()
-            self.type = type_
             self.path = path
             self.url = url
             self.to_print = to_print
             self.to_select = to_select
             self.hash = hash_
             self.team_id = team_id
+            self.type = type_  # the download loop starts on this
             self.started_cb()
 
             retval = self.to_dict()
@@ -284,47 +291,52 @@ class DownloadMgr:
         """
         # pylint: disable=too-many-arguments
         # pylint: disable=too-many-positional-arguments
-        # Check if no other transfer is running
-        retval = {}
+        busy = {
+            "event": Event.REJECTED,
+            "source": Source.CONNECT,
+            "reason": "Another transfer in progress",
+        }
+        if self.transfer.in_progress:
+            return busy
+        # transform destination to OS path and validate it before the
+        # transfer starts, so an invalid one doesn't start any
+        os_path = self.to_os_path(path)
         try:
-            retval = self.transfer.start(type_, path, url, to_print, to_select,
-                                         start_cmd_id, hash_, team_id)
+            retval = self.transfer.start(type_,
+                                         path,
+                                         url,
+                                         to_print,
+                                         to_select,
+                                         start_cmd_id,
+                                         hash_,
+                                         team_id,
+                                         os_path=os_path)
         except TransferRunningError:
-            return {
-                "event": Event.REJECTED,
-                "source": Source.CONNECT,
-                "reason": "Another transfer in progress",
-            }
+            return busy
 
         log.info("Starting download: %s", url)
-
-        # transform destination to OS path and validate
-        self.transfer.os_path = self.to_os_path(path)
-        # make dir (in case filename contains a subdir)
-        dir_ = None
-        # This needs refactoring
-        try:
-            dir_ = dirname(self.transfer.os_path)
-            os.makedirs(dir_)
-        except FileExistsError:
-            log.debug("%s already exists", dir_)
-
         return retval
 
-    def to_os_path(self, path: str):
+    def to_os_path(self, path: str) -> str:
         """Translate virtual `destination` of self.fs to real OS path."""
         if not os.path.isabs(path):
             raise ValueError('Destination must be absolute')
-        storage_name = None
+        parts = path.split(self.fs.sep, 2)
+        if len(parts) < 3:
+            raise ValueError("Destination must be a file in a storage: `%s`" %
+                             path)
+        _, storage_name, rest = parts
         try:
-            _, storage_name, rest = path.split(self.fs.sep, 2)
             storage = self.fs.storage_dict[storage_name]
             if not storage.path_storage:
                 raise ValueError("Storage does not have path_storage.")
             path_storage = storage.path_storage.rstrip(self.fs.sep)
             os_path_ = self.fs.sep.join([path_storage, rest])
             os_path_ = normpath(os_path_)
-            if not os_path_.startswith(path_storage):
+            # not the storage itself, nor a folder next to it, which has
+            # the same beginning, nor outside through a symlink
+            if os_path_ == normpath(path_storage) \
+                    or not is_inside(os_path_, path_storage):
                 msg = "Destination is outside of defined path_storage for " \
                       "storage: %s"
                 raise ValueError(msg % storage_name)
@@ -427,6 +439,8 @@ class DownloadMgr:
         # pylint: disable=invalid-name
         log.debug("Save download to: %s (%s)", self.tmp_filename(),
                   self.transfer.url)
+        # make dir (in case filename contains a subdir)
+        os.makedirs(dirname(self.transfer.os_path), exist_ok=True)
 
         with open(self.tmp_filename(), 'wb') as f:
             self.event_cb(Event.TRANSFER_INFO, Source.WUI, **self.info())

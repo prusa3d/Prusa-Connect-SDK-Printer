@@ -14,6 +14,12 @@ ChangeLog
           from its own tree
         - Storage types are USB, SD_CARD, LINK, OTHER and LOCAL;
           StorageType.SDCARD is replaced by StorageType.SD_CARD
+    * A download to an invalid destination is not started; it used to
+      stay in progress and be saved over the previous downloaded file.
+      The folder of the destination is made when the download starts
+    * A download destination in a folder next to the storage with the
+      same beginning of its name, the storage itself, or outside of it
+      through a symlink is refused
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one
