@@ -17,8 +17,10 @@ from prusa.connect.printer.download import (
     FilenameTooLongError,
     FoldernameTooLongError,
     ForbiddenCharactersError,
+    InvalidDestinationError,
     Transfer,
 )
+from prusa.connect.printer.files import File
 
 # pylint: disable=missing-function-docstring
 
@@ -302,16 +304,27 @@ def test_download_mgr_os_path(download_mgr):
         download_mgr.to_os_path('/sdcard/../foo/one')
 
 
-@pytest.mark.parametrize("path", [
-    "/sdcard",
-    "/sdcard/",
-    "/sdcard/folder/..",
-    "/unknown/one",
+@pytest.mark.parametrize(("path", "reason"), [
+    ("one", "Destination must be absolute"),
+    ("/sdcard", "Destination must be a file in a storage"),
+    ("/sdcard/", "Destination must be a file in a storage"),
+    ("/sdcard/folder/..", "Destination must be a file in a storage"),
+    ("/unknown/one", "Storage not found"),
+    ("/nopath/one", "Download to this storage is not supported"),
+    ("/sdcard/../one", "Destination is outside of its storage"),
 ])
-def test_download_mgr_os_path_not_file(download_mgr, path):
-    """The destination must be a file inside of a known storage."""
-    with pytest.raises(ValueError):
+def test_download_mgr_os_path_reason(download_mgr, path, reason):
+    """An invalid destination rejects the command with its reason and is
+    still a ValueError."""
+    download_mgr.fs.attach("nopath",
+                           File("nopath", is_dir=True),
+                           use_inotify=False)
+    with pytest.raises(InvalidDestinationError) as err:
         download_mgr.to_os_path(path)
+
+    assert isinstance(err.value, CommandRejected)
+    assert isinstance(err.value, ValueError)
+    assert err.value.reason == reason
 
 
 def test_download_mgr_os_path_sibling(download_mgr):
