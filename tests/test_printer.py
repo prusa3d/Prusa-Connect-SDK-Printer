@@ -912,6 +912,50 @@ class TestPrinter:
         assert info["source"] == "CONNECT"
         assert info["data"]["start_cmd_id"] == 42
 
+    @pytest.mark.parametrize("command", [
+        {
+            "command": "START_URL_DOWNLOAD",
+            "kwargs": {
+                "url": "http://prusaprinters.org/my.gcode",
+            },
+        },
+        {
+            "command": "START_CONNECT_DOWNLOAD",
+            "kwargs": {
+                "team_id": 321,
+                "hash": '0123456789abcdef',
+            },
+        },
+    ])
+    @pytest.mark.parametrize(("path", "reason"), [
+        ("/sdcard/bottom#1.gcode",
+         "Forbidden characters in filename or foldername"),
+        ("/sdcard/" + "a" * 243 + ".gcode", "Filename length is too long"),
+        ("/sdcard/" + "a" * 256 + "/my.gcode",
+         "Foldername length is too long"),
+    ])
+    def test_download_invalid_name_rejected(self, printer_sdcard, caplog,
+                                            command, path, reason):
+        """A download with a name the printer can't save is rejected with
+        the reason, and the name is logged."""
+        printer = printer_sdcard
+        kwargs = dict(command["kwargs"], path=path)
+        printer.ws.simulate_message(
+            ws_json_command(42, dict(command, kwargs=kwargs)))
+        run_loop(printer.loop)  # flush ACCEPTED
+
+        printer.command()
+        run_loop(printer.loop)
+
+        info = printer.ws.sent[-1]
+        assert info["event"] == "REJECTED"
+        assert info["source"] == "CONNECT"
+        assert info["reason"] == reason
+        assert info["command_id"] == 42
+        assert not printer.transfer.in_progress
+        assert path in caplog.text
+        assert "Traceback" not in caplog.text
+
     def test_transfer_info(self, printer_sdcard):
         printer = printer_sdcard
         path = '/sdcard/test-download-info.gcode'

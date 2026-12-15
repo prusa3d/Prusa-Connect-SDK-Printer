@@ -10,6 +10,7 @@ from typing import Callable, Optional
 import requests  # type: ignore
 
 from . import const
+from .command import CommandRejected
 from .const import CONNECTION_TIMEOUT, Event, Source, TransferType
 from .fileinfo import is_inside
 from .files import Filesystem
@@ -37,28 +38,30 @@ class TransferStoppedError(Exception):
     """Transfer was stopped"""
 
 
-class ForbiddenCharactersError(Exception):
+class InvalidNameError(CommandRejected):
+    """The name of a downloaded file or of its folder can't be saved.
+
+    The command is rejected with the `message` of the subclass.
+    """
+    message = "Invalid filename or foldername"
+
+    def __init__(self, msg: Optional[str] = None):
+        super().__init__(msg or self.message)
+
+
+class ForbiddenCharactersError(InvalidNameError):
     """Forbidden characters in filename or foldername"""
     message = "Forbidden characters in filename or foldername"
 
-    def __init__(self, msg=None):
-        super().__init__(msg or self.message)
 
-
-class FilenameTooLongError(Exception):
+class FilenameTooLongError(InvalidNameError):
     """Filename length is too long"""
     message = "Filename length is too long"
 
-    def __init__(self, msg=None):
-        super().__init__(msg or self.message)
 
-
-class FoldernameTooLongError(Exception):
+class FoldernameTooLongError(InvalidNameError):
     """Foldername length is too long"""
     message = "Foldername length is too long"
-
-    def __init__(self, msg=None):
-        super().__init__(msg or self.message)
 
 
 def forbidden_characters(path):
@@ -149,14 +152,16 @@ class Transfer:
 
         filename = basename(path)
 
+        error: Optional[InvalidNameError] = None
         if forbidden_characters(filename):
-            raise ForbiddenCharactersError()
-
-        if filename_too_long(filename):
-            raise FilenameTooLongError()
-
-        if foldername_too_long(path):
-            raise FoldernameTooLongError()
+            error = ForbiddenCharactersError()
+        elif filename_too_long(filename):
+            error = FilenameTooLongError()
+        elif foldername_too_long(path):
+            error = FoldernameTooLongError()
+        if error is not None:
+            log.warning("Transfer to %r refused: %s", path, error.reason)
+            raise error
 
         with self.lock:
             if self.in_progress:
