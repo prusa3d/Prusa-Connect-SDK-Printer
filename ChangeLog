@@ -25,6 +25,8 @@ ChangeLog
     * A download destination in a folder next to the storage with the
       same beginning of its name, the storage itself, or outside of it
       through a symlink is refused
+    * A download with forbidden characters or a too long name is rejected
+      with the reason instead of failing as a command error (#339)
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

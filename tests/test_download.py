@@ -12,7 +12,13 @@ import requests  # type: ignore
 import responses
 
 from prusa.connect.printer import Telemetry, const
-from prusa.connect.printer.download import Transfer
+from prusa.connect.printer.command import CommandRejected
+from prusa.connect.printer.download import (
+    FilenameTooLongError,
+    FoldernameTooLongError,
+    ForbiddenCharactersError,
+    Transfer,
+)
 
 # pylint: disable=missing-function-docstring
 
@@ -397,6 +403,24 @@ def test_download_type_set_last(download_mgr):
 
     assert seen == [(storage_path(download_mgr.fs,
                                   'my_example.gcode'), DST, GCODE_URL)]
+
+
+@pytest.mark.parametrize(("path", "error"), [
+    ("bottom#1.gcode", ForbiddenCharactersError),
+    ("a" * 243 + ".gcode", FilenameTooLongError),
+    ("a" * 256 + "/my.gcode", FoldernameTooLongError),
+])
+def test_transfer_invalid_name(path, error):
+    """A transfer with a name which can't be saved is rejected with its
+    own error and doesn't start."""
+    transfer = Transfer()
+    with pytest.raises(error) as err:
+        transfer.start(const.TransferType.FROM_CLIENT, path)
+
+    assert isinstance(err.value, CommandRejected)
+    assert err.value.reason == error.message
+    assert not transfer.in_progress
+    assert transfer.path is None
 
 
 def test_download_to_new_folder(download_mgr, printer, gcode):
