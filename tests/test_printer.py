@@ -11,6 +11,7 @@ from func_timeout import FunctionTimedOut, func_timeout  # type: ignore
 
 from prusa.connect.printer import Command, Printer, Register, const, errors
 from prusa.connect.printer.conditions import API, HTTP, INTERNET, CondState
+from prusa.connect.printer.files import File
 from prusa.connect.printer.models import Event, Telemetry
 from tests.util import (
     CONNECT_HOST,
@@ -933,12 +934,20 @@ class TestPrinter:
         ("/sdcard/" + "a" * 243 + ".gcode", "Filename length is too long"),
         ("/sdcard/" + "a" * 256 + "/my.gcode",
          "Foldername length is too long"),
+        ("my.gcode", "Destination must be absolute"),
+        ("/sdcard", "Destination must be a file in a storage"),
+        ("/unknown/my.gcode", "Storage not found"),
+        ("/nopath/my.gcode", "Download to this storage is not supported"),
+        ("/sdcard/../my.gcode", "Destination is outside of its storage"),
     ])
-    def test_download_invalid_name_rejected(self, printer_sdcard, caplog,
+    def test_download_invalid_path_rejected(self, printer_sdcard, caplog,
                                             command, path, reason):
-        """A download with a name the printer can't save is rejected with
-        the reason, and the name is logged."""
+        """A download to a path the printer can't save is rejected with
+        the reason, and the path is logged."""
         printer = printer_sdcard
+        printer.fs.attach("nopath",
+                          File("nopath", is_dir=True),
+                          use_inotify=False)
         kwargs = dict(command["kwargs"], path=path)
         printer.ws.simulate_message(
             ws_json_command(42, dict(command, kwargs=kwargs)))

@@ -64,6 +64,11 @@ class FoldernameTooLongError(InvalidNameError):
     message = "Foldername length is too long"
 
 
+class InvalidDestinationError(CommandRejected, ValueError):
+    """The destination of a download is not a file in a storage, which
+    can be downloaded to. The command is rejected with the `reason`."""
+
+
 def forbidden_characters(path):
     """Check if path contains any of the forbidden characters e.g. '\'
     """
@@ -305,7 +310,11 @@ class DownloadMgr:
             return busy
         # transform destination to OS path and validate it before the
         # transfer starts, so an invalid one doesn't start any
-        os_path = self.to_os_path(path)
+        try:
+            os_path = self.to_os_path(path)
+        except InvalidDestinationError as err:
+            log.warning("Transfer to %r refused: %s", path, err.reason)
+            raise
         try:
             retval = self.transfer.start(type_,
                                          path,
@@ -323,32 +332,35 @@ class DownloadMgr:
         return retval
 
     def to_os_path(self, path: str) -> str:
-        """Translate virtual `destination` of self.fs to real OS path."""
+        """Translate virtual `destination` of self.fs to real OS path.
+
+        :raises InvalidDestinationError: if the destination is not a file
+            in a storage, which can be downloaded to
+        """
         if not os.path.isabs(path):
-            raise ValueError('Destination must be absolute')
+            raise InvalidDestinationError("Destination must be absolute")
         parts = path.split(self.fs.sep, 2)
         if len(parts) < 3:
-            raise ValueError("Destination must be a file in a storage: `%s`" %
-                             path)
+            raise InvalidDestinationError(
+                "Destination must be a file in a storage")
         _, storage_name, rest = parts
-        try:
-            storage = self.fs.storage_dict[storage_name]
-            if not storage.path_storage:
-                raise ValueError("Storage does not have path_storage.")
-            path_storage = storage.path_storage.rstrip(self.fs.sep)
-            os_path_ = self.fs.sep.join([path_storage, rest])
-            os_path_ = normpath(os_path_)
-            # not the storage itself, nor a folder next to it, which has
-            # the same beginning, nor outside through a symlink
-            if os_path_ == normpath(path_storage) \
-                    or not is_inside(os_path_, path_storage):
-                msg = "Destination is outside of defined path_storage for " \
-                      "storage: %s"
-                raise ValueError(msg % storage_name)
-            return os_path_
-        except KeyError as err:
-            raise ValueError("Invalid storage: `%s` in `%s`" %
-                             (storage_name, path)) from err
+        storage = self.fs.storage_dict.get(storage_name)
+        if storage is None:
+            raise InvalidDestinationError("Storage not found")
+        if not storage.path_storage:
+            raise InvalidDestinationError(
+                "Download to this storage is not supported")
+        path_storage = storage.path_storage.rstrip(self.fs.sep)
+        os_path_ = normpath(self.fs.sep.join([path_storage, rest]))
+        if os_path_ == normpath(path_storage):
+            raise InvalidDestinationError(
+                "Destination must be a file in a storage")
+        # not a folder next to the storage, which has the same beginning,
+        # nor outside through a symlink
+        if not is_inside(os_path_, path_storage):
+            raise InvalidDestinationError(
+                "Destination is outside of its storage")
+        return os_path_
 
     def loop(self):
         """Infinite download loop"""
