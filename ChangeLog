@@ -29,6 +29,9 @@ ChangeLog
       with the reason instead of failing as a command error (#339)
     * A download to an invalid destination is rejected with the reason
       instead of failing as a command error
+    * The estimated time remaining of a transfer is measured by the
+      monotonic clock, so setting the system clock during the transfer
+      doesn't change it
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

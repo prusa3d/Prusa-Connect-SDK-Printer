@@ -985,6 +985,7 @@ class TestPrinter:
                                    to_select=True)
         transfer = printer.download_mgr.transfer
         transfer.start_ts = now
+        transfer.start_time = time.monotonic() - 1
         transfer.size = 1000
         transfer.transferred = 100
         assert not printer.download_mgr.transfer.stop_ts

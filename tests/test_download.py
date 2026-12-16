@@ -134,6 +134,53 @@ def test_download_stop(gcode, download_mgr):
     assert transfer.time_remaining() == 0
 
 
+def running_transfer(started_ago=10):
+    """Transfer of 1000 bytes with 100 transferred, started `started_ago`
+    seconds ago by the monotonic clock"""
+    transfer = Transfer()
+    transfer.start(const.TransferType.FROM_CLIENT, DST)
+    transfer.size = 1000
+    transfer.transferred = 100
+    transfer.start_time = time.monotonic() - started_ago
+    return transfer
+
+
+def test_time_remaining():
+    transfer = running_transfer(10)
+    # 100 B in 10 s, 900 B remain
+    assert transfer.time_remaining() == pytest.approx(90, abs=1)
+
+
+@pytest.mark.parametrize("start_ts", [0, 1, time.time() + 10**9])
+def test_time_remaining_ignores_start_ts(start_ts):
+    """The wall-clock `start_ts` does not change the estimate, whatever
+    value the code which started the transfer left there"""
+    transfer = running_transfer(10)
+    transfer.start_ts = start_ts
+    assert transfer.time_remaining() == pytest.approx(90, abs=1)
+
+
+def test_time_remaining_clock_adjusted(monkeypatch):
+    """Setting the system clock during the transfer does not change it"""
+    transfer = running_transfer(10)
+    transfer.start_ts = time.time() - 10
+    before = transfer.time_remaining()
+    real_time = time.time
+    for shift in (10**9, -10**9):
+        monkeypatch.setattr(time, "time", lambda s=shift: real_time() + s)
+        assert transfer.time_remaining() == pytest.approx(before, abs=1)
+
+
+def test_time_remaining_unknown():
+    transfer = running_transfer(10)
+    transfer.transferred = 0
+    assert transfer.time_remaining() is None
+    transfer.transferred = 100
+    transfer.size = None
+    assert transfer.time_remaining() is None
+    assert Transfer().time_remaining() is None
+
+
 def test_download_info(gcode, download_mgr):
     info = download_mgr.start(const.TransferType.FROM_WEB,
                               DST,
