@@ -34,6 +34,10 @@ ChangeLog
       doesn't change it
     * A started transfer has its start timestamp and shows in events and
       telemetry (transfer_id) at once, not only after its download begins
+    * A download ends (TRANSFER_FINISHED, the printer is free for another
+      transfer) before download_finished_cb is called, it gets a copy of
+      the transfer. A failed callback is logged, it doesn't report the
+      stored file as an aborted transfer after TRANSFER_FINISHED
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

@@ -1,4 +1,5 @@
 """Download functionality for SDK."""
+import copy
 import os
 import threading
 import time
@@ -373,6 +374,7 @@ class DownloadMgr:
         self._running_loop = True
         while self._running_loop:
             if self.transfer.type in DOWNLOAD_TYPES:
+                stored = None
                 try:
                     self.download()
                     if self.transfer.stop_ts:
@@ -389,7 +391,8 @@ class DownloadMgr:
                                   start_cmd_id=self.transfer.start_cmd_id,
                                   path=self.transfer.path,
                                   transfer_id=self.transfer.transfer_id)
-                    self.download_finished_cb(self.transfer)
+                    # another transfer can start as soon as this one ends
+                    stored = copy.copy(self.transfer)
 
                 except TransferStoppedError:
                     self.remove_tmp_file()
@@ -412,7 +415,20 @@ class DownloadMgr:
                     # End of transfer - reset transfer data
                     self.transfer.type = TransferType.NO_TRANSFER
 
+                if stored is not None:
+                    self._download_finished(stored)
+
             time.sleep(self.LOOP_INTERVAL)
+
+    def _download_finished(self, transfer: Transfer):
+        """Tell the printer, that the file is stored and the transfer is
+        over. A failure of the callback doesn't change the stored file or
+        how the transfer ended, it is only logged."""
+        try:
+            self.download_finished_cb(transfer)
+        except Exception:  # pylint: disable=broad-except
+            log.exception("Download finished callback failed for %s",
+                          transfer.path)
 
     def stop_loop(self):
         """Set internal variable to stop the download loop."""
