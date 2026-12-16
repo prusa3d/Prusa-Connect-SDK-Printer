@@ -179,6 +179,7 @@ class Transfer:
             self.start_cmd_id = start_cmd_id
             self.transfer_id = generate_transfer_id()
             self.start_time = time.monotonic()
+            self.start_ts = time.time()
             self.path = path
             self.url = url
             self.to_print = to_print
@@ -423,7 +424,6 @@ class DownloadMgr:
 
     def download(self):
         """Execute the download and store the file in `self.tmp_filename()`"""
-        self.transfer.start_ts = time.time()
         server, self.headers = self.conn_details_cb()
 
         # server is not connect server, set token to None

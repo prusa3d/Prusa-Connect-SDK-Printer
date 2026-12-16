@@ -32,6 +32,8 @@ ChangeLog
     * The estimated time remaining of a transfer is measured by the
       monotonic clock, so setting the system clock during the transfer
       doesn't change it
+    * A started transfer has its start timestamp and shows in events and
+      telemetry (transfer_id) at once, not only after its download begins
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

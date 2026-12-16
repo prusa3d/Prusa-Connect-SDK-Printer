@@ -181,6 +181,28 @@ def test_time_remaining_unknown():
     assert Transfer().time_remaining() is None
 
 
+def test_start_sets_start_ts():
+    """The start of the transfer is the wall-clock time of its start"""
+    transfer = Transfer()
+    before = time.time()
+    transfer.start(const.TransferType.FROM_CLIENT, DST)
+    assert before <= transfer.start_ts <= time.time()
+
+
+def test_transfer_visible_before_download(download_mgr, printer):
+    """Events and telemetry of a started download have its transfer_id,
+    even before the loop picks the download up"""
+    download_mgr.start(const.TransferType.FROM_WEB, DST, GCODE_URL)
+    printer.queue.get_nowait()  # MEDIUM_INSERTED from attaching `tmp`
+    printer.telemetry(const.State.IDLE)
+    printer.event_cb(const.Event.INFO, const.Source.WUI)
+    telemetry = printer.queue.get_nowait().to_payload()
+    event = printer.queue.get_nowait()
+    transfer_id = download_mgr.transfer.transfer_id
+    assert telemetry["transfer_id"] == transfer_id
+    assert event.transfer_id == transfer_id
+
+
 def test_download_info(gcode, download_mgr):
     info = download_mgr.start(const.TransferType.FROM_WEB,
                               DST,
