@@ -322,6 +322,13 @@ class DownloadMgr:
         except InvalidDestinationError as err:
             log.warning("Transfer to %r refused: %s", path, err.reason)
             raise
+        if self._is_printed(path, os_path):
+            log.warning("Transfer to %r refused: the file is printed", path)
+            return {
+                "event": Event.REJECTED,
+                "source": Source.CONNECT,
+                "reason": "The file is being printed",
+            }
         try:
             retval = self.transfer.start(type_,
                                          path,
@@ -337,6 +344,17 @@ class DownloadMgr:
 
         log.info("Starting download: %s", url)
         return retval
+
+    def _is_printed(self, path: str, os_path: str) -> bool:
+        """Return True if the file `path` (in `os_path`) is the printed one.
+
+        `printed_file_cb` returns the virtual path of the file in
+        the filesystem, the path in the OS is accepted too.
+        """
+        printed = self.printed_file_cb()
+        if not printed:
+            return False
+        return normpath(printed) in (normpath(path), abspath(os_path))
 
     def to_os_path(self, path: str) -> str:
         """Translate virtual `destination` of self.fs to real OS path.
@@ -379,12 +397,13 @@ class DownloadMgr:
                     self.download()
                     if self.transfer.stop_ts:
                         raise TransferStoppedError("Transfer was stopped")
-                    abs_fn = abspath(self.transfer.os_path)
-                    if self.printed_file_cb() == abs_fn:
+                    if self._is_printed(self.transfer.path,
+                                        self.transfer.os_path):
                         raise TransferAbortedError(
                             "Gcode being printed would be overwritten by "
                             "downloaded file -> aborting.")
-                    os.rename(self.tmp_filename(), abs_fn)
+                    os.rename(self.tmp_filename(),
+                              abspath(self.transfer.os_path))
 
                     self.event_cb(Event.TRANSFER_FINISHED,
                                   Source.CONNECT,

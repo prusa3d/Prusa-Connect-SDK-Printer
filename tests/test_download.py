@@ -293,16 +293,29 @@ def test_telemetry_sends_download_info(printer, gcode, download_mgr):
         assert 0, "test failed, `break` was not reached"
 
 
-def test_printed_file_cb(download_mgr, printer, gcode):
-    """Transfer will be aborted if currently printed file is the same"""
+def printed(download_mgr, which):
+    """Return what the printer reports as the printed file: its virtual
+    path, or the path in the OS"""
+    return {
+        "virtual": DST,
+        "os": os.path.abspath(storage_path(download_mgr.fs,
+                                           'my_example.gcode')),
+    }[which]
+
+
+@pytest.mark.parametrize("which", ["virtual", "os"])
+def test_printed_file_cb(download_mgr, printer, gcode, which):
+    """Transfer will be aborted if the file starts to be printed during
+    the download"""
     printer.queue.get_nowait()  # MEDIUM_INSERTED from attaching `tmp`
-    download_mgr.printed_file_cb = lambda: \
-        os.path.abspath(download_mgr.os_path)
+    current = {"path": None}
+    download_mgr.printed_file_cb = lambda: current["path"]
     download_mgr.start(const.TransferType.FROM_WEB,
                        DST,
                        GCODE_URL,
                        to_print=False,
                        to_select=False)
+    current["path"] = printed(download_mgr, which)
     run_test_loop(download_mgr, unset_stop=True)
 
     item = printer.queue.get_nowait()  # Download response
@@ -318,6 +331,29 @@ def test_printed_file_cb(download_mgr, printer, gcode):
     with pytest.raises(queue.Empty):  # no TRANSFER_FINISHED
         printer.queue.get_nowait()
     assert not os.path.exists(download_mgr.tmp_filename())
+    assert not os.path.exists(download_mgr.transfer.os_path)
+
+
+@pytest.mark.parametrize("which", ["virtual", "os"])
+def test_download_of_printed_file_rejected(download_mgr, printer, which):
+    """The download to the printed file is rejected at its start, nothing
+    is downloaded and no transfer starts"""
+    download_mgr.printed_file_cb = lambda: printed(download_mgr, which)
+    info = download_mgr.start(const.TransferType.FROM_WEB, DST, GCODE_URL)
+
+    assert info["event"] == const.Event.REJECTED
+    assert info["source"] == const.Source.CONNECT
+    assert "printed" in info["reason"]
+    assert not download_mgr.transfer.in_progress
+
+
+def test_download_of_other_file_than_printed(download_mgr, printer):
+    """Another printed file doesn't stop the download"""
+    download_mgr.printed_file_cb = lambda: '/sdcard/other.gcode'
+    info = download_mgr.start(const.TransferType.FROM_WEB, DST, GCODE_URL)
+
+    assert "event" not in info or info["event"] != const.Event.REJECTED
+    assert download_mgr.transfer.in_progress
 
 
 def test_download_twice_in_a_row(gcode, download_mgr, printer):
