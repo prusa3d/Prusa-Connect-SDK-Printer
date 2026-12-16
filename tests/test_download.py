@@ -561,6 +561,71 @@ def transfer_events(printer):
     return events
 
 
+def test_download_finished_cb_after_transfer(download_mgr, printer, gcode):
+    """The callback runs when the file is stored and the transfer is over,
+    so it can take as long as it needs"""
+    seen = []
+
+    def download_finished_cb(_transfer):
+        events = [item.event for item in transfer_events(printer)]
+        seen.append((download_mgr.transfer.type, events,
+                     os.path.exists(download_mgr.transfer.os_path)))
+
+    download_mgr.download_finished_cb = download_finished_cb
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       GCODE_URL,
+                       to_print=True)
+    run_test_loop(download_mgr, timeout=.5)
+
+    assert seen == [(const.TransferType.NO_TRANSFER,
+                     [const.Event.TRANSFER_FINISHED], True)]
+
+
+def test_download_finished_cb_copy(download_mgr, printer, gcode):
+    """Another transfer started in the callback can't change what the
+    callback works with, and is not touched when the callback ends"""
+    got = []
+
+    def download_finished_cb(transfer):
+        download_mgr.transfer.start(const.TransferType.FROM_CLIENT,
+                                    '/sdcard/other.gcode',
+                                    to_print=False)
+        got.append((transfer.path, transfer.to_print))
+
+    download_mgr.download_finished_cb = download_finished_cb
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       GCODE_URL,
+                       to_print=True)
+    run_test_loop(download_mgr, timeout=.5)
+
+    assert got == [(DST, True)]
+    assert download_mgr.transfer.type == const.TransferType.FROM_CLIENT
+    assert download_mgr.transfer.path == '/sdcard/other.gcode'
+
+
+def test_download_finished_cb_fails(download_mgr, printer, gcode, caplog):
+    """A failed callback is logged, the stored file is not reported as
+    an aborted transfer"""
+
+    def download_finished_cb(_transfer):
+        raise RuntimeError("no print")
+
+    download_mgr.download_finished_cb = download_finished_cb
+    download_mgr.start(const.TransferType.FROM_WEB,
+                       DST,
+                       GCODE_URL,
+                       to_print=True)
+    run_test_loop(download_mgr, timeout=.5)
+
+    events = transfer_events(printer)
+    assert [item.event for item in events] == [const.Event.TRANSFER_FINISHED]
+    assert download_mgr.transfer.type == const.TransferType.NO_TRANSFER
+    assert os.path.exists(download_mgr.transfer.os_path)
+    assert "no print" in caplog.text
+
+
 def read_only(size):
     """Return iter_content that ends after `size` bytes of the connection
     without an error, like urllib3 older than 2.0 does when the connection
