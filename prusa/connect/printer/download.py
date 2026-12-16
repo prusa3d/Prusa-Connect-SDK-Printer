@@ -115,7 +115,8 @@ class Transfer:
         self.progress_cb = lambda: None
         self.stopped_cb = lambda: None
 
-        # start_ts is deprecated, because it uses system time, instead of tics
+        # start_ts is the wall-clock time of the start (epoch seconds) for
+        # information only, durations are measured from start_time
         self.start_ts = 0
         self.stop_ts = 0
 
@@ -222,21 +223,25 @@ class Transfer:
     def time_remaining(self):
         """Return the estimated time remaining for the transfer in seconds.
         Returns None if not computation is not possible.
+
+        The elapsed time is measured by the monotonic clock from the
+        `start_time`, so it is not affected by an adjustment of the system
+        clock (NTP, a printer without a battery backed clock setting its time
+        after the start). `start_ts` is the wall-clock time of the start
+        for information only and is not used here.
         """
         # finished or aborted
         if self.stop_ts > 0:
             return 0
 
         # no content-length specified
-        if self.size is None:
+        if self.size is None or self.start_time is None:
             return None
 
-        if self.start_ts > 0:
-            elapsed = time.time() - self.start_ts
-            if elapsed == 0 or self.transferred == 0:
-                return None  # stands for Infinity
-            return int(self.size / self.transferred * elapsed - elapsed)
-        return None
+        elapsed = time.monotonic() - self.start_time
+        if elapsed <= 0 or self.transferred == 0:
+            return None  # stands for Infinity
+        return int(self.size / self.transferred * elapsed - elapsed)
 
     def to_dict(self):
         """Serialize a transfer instance."""
