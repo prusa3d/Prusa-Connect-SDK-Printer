@@ -6,7 +6,7 @@ import time
 from logging import getLogger
 from os.path import abspath, basename, dirname, normpath
 from random import randint
-from typing import Callable, Optional
+from typing import Callable, List, Optional
 
 import requests  # type: ignore
 
@@ -295,6 +295,7 @@ class DownloadMgr:
         self.event_cb = event_cb
         self.printed_file_cb = printed_file_cb
         self._running_loop = False
+        self._made_dirs: List[str] = []
         self.headers = None
         self.transfer = transfer
         self.download_finished_cb = download_finished_cb
@@ -465,6 +466,7 @@ class DownloadMgr:
 
     def download(self):
         """Execute the download and store the file in `self.tmp_filename()`"""
+        self._made_dirs = []
         server, self.headers = self.conn_details_cb()
 
         # server is not connect server, set token to None
@@ -497,6 +499,7 @@ class DownloadMgr:
         log.debug("Save download to: %s (%s)", self.tmp_filename(),
                   self.transfer.url)
         # make dir (in case filename contains a subdir)
+        self._made_dirs = self._missing_dirs(dirname(self.transfer.os_path))
         os.makedirs(dirname(self.transfer.os_path), exist_ok=True)
 
         with open(self.tmp_filename(), 'wb') as f:
@@ -525,8 +528,22 @@ class DownloadMgr:
             raise TransferAbortedError("Incomplete download: %s of %s bytes" %
                                        (received, self.transfer.size))
 
+    @staticmethod
+    def _missing_dirs(dir_: str) -> List[str]:
+        """Return the folders of the path `dir_`, which don't exist, from
+        the deepest one."""
+        missing = []
+        while dir_ and not os.path.exists(dir_):
+            missing.append(dir_)
+            parent = dirname(dir_)
+            if parent == dir_:
+                break
+            dir_ = parent
+        return missing
+
     def remove_tmp_file(self):
-        """Remove the temporary file of an unfinished download."""
+        """Remove the temporary file of an unfinished download and
+        the folders, which were made for it and are empty."""
         if getattr(self.transfer, 'os_path', None) is None:
             return  # the download did not get to its destination
         tmp_fn = self.tmp_filename()
@@ -536,6 +553,12 @@ class DownloadMgr:
             pass
         except OSError as err:
             log.warning("Can't remove %s: %s", tmp_fn, err)
+        made_dirs, self._made_dirs = self._made_dirs, []
+        for dir_ in made_dirs:
+            try:
+                os.rmdir(dir_)
+            except OSError:  # not empty or already gone, keep the rest
+                break
 
     def tmp_filename(self):
         """Generate a temporary filename for download based on

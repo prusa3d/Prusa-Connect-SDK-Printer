@@ -717,6 +717,93 @@ def test_download_incomplete(download_mgr, printer, gcode, monkeypatch):
     assert not os.path.exists(download_mgr.tmp_filename())
 
 
+def failed_download(download_mgr, printer, monkeypatch, path):
+    """Download to `path`, which is aborted as incomplete"""
+    monkeypatch.setattr(requests.Response, "iter_content", read_only(700))
+    download_mgr.start(const.TransferType.FROM_WEB, path, GCODE_URL)
+    run_test_loop(download_mgr, timeout=.5)
+    assert [item.event for item in transfer_events(printer)] == \
+           [const.Event.TRANSFER_ABORTED]
+
+
+def test_failed_download_removes_made_folders(download_mgr, printer, gcode,
+                                              monkeypatch):
+    """The folders made for the download are removed with its partial file,
+    the folder which was there is kept"""
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    os.mkdir(os.path.join(storage, "old"))
+
+    failed_download(download_mgr, printer, monkeypatch,
+                    '/sdcard/old/new/sub/my.gcode')
+
+    assert os.listdir(storage) == ["old"]
+    assert os.listdir(os.path.join(storage, "old")) == []
+
+
+def test_failed_download_keeps_used_folder(download_mgr, printer, gcode,
+                                           monkeypatch):
+    """A folder made for the download, which has something in meanwhile, is
+    not removed"""
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    other = os.path.join(storage, "new", "other.gcode")
+    original = download_mgr.remove_tmp_file
+
+    def remove_tmp_file():
+        with open(other, "w", encoding="utf-8"):
+            pass
+        original()
+
+    monkeypatch.setattr(download_mgr, "remove_tmp_file", remove_tmp_file)
+    failed_download(download_mgr, printer, monkeypatch,
+                    '/sdcard/new/sub/my.gcode')
+
+    assert os.listdir(os.path.join(storage, "new")) == ["other.gcode"]
+
+
+def test_stopped_download_removes_made_folders(download_mgr, printer, gcode):
+    """The folders of a stopped download are removed"""
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    download_mgr.start(const.TransferType.FROM_WEB, '/sdcard/new/my.gcode',
+                       GCODE_URL)
+    download_mgr.buffer_size = 1
+    download_mgr.transfer.stop()
+    run_test_loop(download_mgr, timeout=.5)
+
+    assert os.listdir(storage) == []
+
+
+def test_finished_download_keeps_folders(download_mgr, printer, gcode):
+    """The folders of a stored file stay"""
+    download_mgr.start(const.TransferType.FROM_WEB, '/sdcard/new/my.gcode',
+                       GCODE_URL)
+    run_test_loop(download_mgr, timeout=.5)
+
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    assert os.path.isfile(os.path.join(storage, "new", "my.gcode"))
+
+
+def test_made_folders_of_stored_file_are_not_removed_later(
+        download_mgr, printer, gcode, monkeypatch):
+    """A later download failing before its folders are made removes nothing
+    of the earlier one"""
+    storage = download_mgr.fs.storage_dict['sdcard'].path_storage
+    download_mgr.start(const.TransferType.FROM_WEB, '/sdcard/new/my.gcode',
+                       GCODE_URL)
+    run_test_loop(download_mgr, timeout=.5)
+    os.remove(os.path.join(storage, "new", "my.gcode"))
+    transfer_events(printer)
+
+    with responses.RequestsMock() as rsps:
+        rsps.add(responses.GET, GCODE_URL, status=404)
+        download_mgr.start(const.TransferType.FROM_WEB, '/sdcard/my.gcode',
+                           GCODE_URL)
+        run_test_loop(download_mgr, timeout=.5)
+
+    assert [item.event for item in transfer_events(printer)] == \
+           [const.Event.TRANSFER_ABORTED]
+    assert os.listdir(storage) == ["new"]
+
+
 def gzip_gcode(rsps, data):
     """Serve `data` compressed by gzip on GCODE_URL."""
     body = gzip.compress(data)

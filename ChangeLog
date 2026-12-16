@@ -46,6 +46,8 @@ ChangeLog
     * STOP_TRANSFER fails when no transfer is in progress, and Transfer.stop
       does nothing (it returns False) then; it used to mark a finished
       transfer as stopped
+    * The empty folders made for a failed or stopped download are removed
+      with its partial file
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one
