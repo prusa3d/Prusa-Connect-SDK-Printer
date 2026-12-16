@@ -43,6 +43,9 @@ ChangeLog
       in the filesystem, as printed_file_cb returns it everywhere else (it
       was compared with the path in the OS, so the printed file could be
       overwritten)
+    * STOP_TRANSFER fails when no transfer is in progress, and Transfer.stop
+      does nothing (it returns False) then; it used to mark a finished
+      transfer as stopped
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one

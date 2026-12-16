@@ -1178,6 +1178,34 @@ class TestPrinter:
         assert event_obj['data']['error'] == \
                "RuntimeError('Wrong transfer_id')"
 
+    @pytest.mark.parametrize("finished", [False, True])
+    def test_download_stop_no_transfer(self, printer_sdcard, finished):
+        """Nothing is stopped, when no transfer runs, and the command
+        fails, so Connect knows"""
+        printer = printer_sdcard
+        stopped = []
+        printer.transfer.stopped_cb = lambda: stopped.append(True)
+        kwargs = {}
+        if finished:
+            printer.download_mgr.start(TYPE, '/sdcard/test-stop.gcode',
+                                       "http://prusaprinters.org/my.gcode")
+            kwargs = {"transfer_id": printer.transfer.transfer_id}
+            printer.transfer.type = const.TransferType.NO_TRANSFER
+
+        printer.ws.simulate_message(
+            ws_json_command(42, {
+                "command": "STOP_TRANSFER",
+                "kwargs": kwargs,
+            }))
+        run_loop(printer.loop)
+        printer.command()
+
+        assert not printer.transfer.stop_ts
+        assert not stopped
+        event_obj = printer.queue.get_nowait().to_payload()
+        assert event_obj['event'] == 'FAILED'
+        assert "No transfer in progress" in event_obj['data']['error']
+
     def test_download_rejected(self, printer):
         tmp_dir = tempfile.TemporaryDirectory()
         printer.attach(tmp_dir.name, "sdcard")
