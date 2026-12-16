@@ -200,7 +200,8 @@ class Printer:
 
     @property
     def printed_file_cb(self):
-        """Returns path of currently printed file"""
+        """Returns the callback, which returns the path of the currently
+        printed file in the filesystem (like `/sdcard/my.gcode`), or None"""
         return self.__printed_file_cb
 
     @printed_file_cb.setter
