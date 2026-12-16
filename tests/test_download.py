@@ -127,9 +127,7 @@ def test_download_stop(gcode, download_mgr):
                        to_print=False,
                        to_select=False)
     transfer = download_mgr.transfer
-    download_mgr.buffer_size = 1
-    run_test_loop(download_mgr)
-    download_mgr.transfer.stop()
+    assert transfer.stop()
 
     assert transfer.time_remaining() == 0
 
@@ -201,6 +199,22 @@ def test_transfer_visible_before_download(download_mgr, printer):
     transfer_id = download_mgr.transfer.transfer_id
     assert telemetry["transfer_id"] == transfer_id
     assert event.transfer_id == transfer_id
+
+
+def test_stop_transfer():
+    """Only a running transfer can be stopped"""
+    stopped = []
+    transfer = Transfer()
+    transfer.stopped_cb = lambda: stopped.append(True)
+
+    assert transfer.stop() is False
+    assert not transfer.stop_ts
+    assert not stopped
+
+    transfer.start(const.TransferType.FROM_CLIENT, DST)
+    assert transfer.stop() is True
+    assert transfer.stop_ts
+    assert stopped == [True]
 
 
 def test_download_info(gcode, download_mgr):

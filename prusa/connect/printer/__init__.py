@@ -485,10 +485,13 @@ class Printer:
     def transfer_stop(self, caller: Command) -> Dict[str, Any]:
         """Stop current transfer, if any"""
         # pylint: disable=unused-argument
+        if not self.transfer.in_progress:
+            raise CommandFailed("No transfer in progress")
         transfer_id = (caller.kwargs or {}).get("transfer_id")
         if transfer_id and transfer_id != self.transfer.transfer_id:
             raise RuntimeError("Wrong transfer_id")
-        self.transfer.stop()
+        if not self.transfer.stop():
+            raise CommandFailed("No transfer in progress")
         return {"source": const.Source.CONNECT}
 
     def transfer_info(self, caller: Command) -> Dict[str, Any]:

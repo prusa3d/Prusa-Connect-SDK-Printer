@@ -195,10 +195,16 @@ class Transfer:
             retval['source'] = Source.WUI
             return retval
 
-    def stop(self):
-        """Stop transfer - set the stop timestamp"""
+    def stop(self) -> bool:
+        """Stop transfer - set the stop timestamp.
+
+        :return: False and nothing is done, if no transfer is in progress
+        """
+        if not self.in_progress:
+            return False
         self.stop_ts = time.time()
         self.stopped_cb()
+        return True
 
     def reset(self):
         """Reset transfer data"""
