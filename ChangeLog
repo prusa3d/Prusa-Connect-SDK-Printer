@@ -38,6 +38,11 @@ ChangeLog
       transfer) before download_finished_cb is called, it gets a copy of
       the transfer. A failed callback is logged, it doesn't report the
       stored file as an aborted transfer after TRANSFER_FINISHED
+    * A download to the printed file is rejected when it is started, not
+      after it was downloaded. The printed file is recognised by its path
+      in the filesystem, as printed_file_cb returns it everywhere else (it
+      was compared with the path in the OS, so the printed file could be
+      overwritten)
     * linters update
     * Fix cameras always starting at their maximum resolution instead of
       the configured one
