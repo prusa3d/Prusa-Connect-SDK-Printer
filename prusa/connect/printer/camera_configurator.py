@@ -361,11 +361,16 @@ class CameraConfigurator:
                     loaded_driver.disconnect()
 
     def _store_config(self, camera_id: str, config: Dict[str, str]) -> None:
-        """Stores the config given to it, doesn't validate"""
+        """Stores the config given to it, doesn't validate.
+        It replaces the stored one, only the registration token is kept,
+        if the new config doesn't have any"""
         section_name = f"camera::{camera_id}"
 
-        if not self.config.has_section(section_name):
-            self.config.add_section(section_name)
+        if self.config.has_section(section_name):
+            token = self.config.get(section_name, "token", fallback=None)
+            if token is not None:
+                config = {"token": token, **config}
+            self.config.remove_section(section_name)
 
         self.config.read_dict({section_name: config})
         self.stored.add(camera_id)

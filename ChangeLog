@@ -4,6 +4,9 @@ ChangeLog
     * A camera which fails to be set up after connecting doesn't raise
       from CameraConfigurator anymore, which stopped the whole application.
       It stays disconnected and is tried again during the next load
+    * A camera added with a new config replaces the stored settings, the
+      old ones don't come back after a restart. The registration token is
+      kept
     * Lazy File Protocol is the only file protocol now. The old one with
       the whole file tree in INFO and MEDIUM_INSERTED is removed.
         - INFO has storages instead of files

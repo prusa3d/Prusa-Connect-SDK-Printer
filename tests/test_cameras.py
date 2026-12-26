@@ -474,6 +474,31 @@ def test_invalid_setting_disconnects_the_camera():
     assert "cam" not in controller
 
 
+def test_add_camera_replaces_stored_settings():
+    """Settings missing from a new config don't come back from the old one,
+    only the registration token is kept"""
+    config = stored_cameras(
+        cam={
+            **good_camera(rotation="left"),
+            "token": "registered",
+        })
+    controller = CameraController(Mock(), "", Mock())
+    configurator = CameraConfigurator(controller,
+                                      config,
+                                      "/dev/null",
+                                      drivers=[GoodDriver],
+                                      auto_detect=False)
+    new_config = {"name": "cam", "driver": "GigaChad"}
+
+    with patch.object(GoodDriver, "set_resolution"), \
+            patch.object(GoodDriver, "trigger"):
+        configurator.add_camera("cam", {**new_config, "focus": "0"})
+
+    assert "rotation" not in config["camera::cam"]
+    assert "resolution" not in config["camera::cam"]
+    assert config["camera::cam"]["token"] == "registered"
+
+
 def test_configurator_remove():
     configurator = CameraConfigurator(CameraController(Mock(), "", Mock()),
                                       ConfigParser(),
