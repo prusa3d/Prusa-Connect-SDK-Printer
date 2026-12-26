@@ -3,7 +3,7 @@ from configparser import ConfigParser
 from threading import Barrier, Event
 from types import MappingProxyType
 from typing import ClassVar
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -380,6 +380,98 @@ def test_configurator_auto_add():
     configurator.loaded["abc"]._photo_taker(Snapshot())
     assert "abc" not in configurator.camera_controller
     assert not configurator.is_connected("abc")
+
+
+def stored_cameras(**cameras):
+    """Returns a config with the given stored cameras, in the given order"""
+    config = ConfigParser()
+    config["camera_order"] = {
+        str(number): camera_id
+        for number, camera_id in enumerate(cameras, start=1)
+    }
+    for camera_id, settings in cameras.items():
+        config[f"camera::{camera_id}"] = {"name": camera_id, **settings}
+    return config
+
+
+def good_camera(rotation="90"):
+    """Returns the stored settings of a GoodDriver camera"""
+    return {
+        "driver": "GigaChad",
+        "resolution": "12288x6480",
+        "focus": "0",
+        "rotation": rotation,
+    }
+
+
+def test_failed_setting_does_not_stop_loading(caplog):
+    """A camera which connects, but fails to be set up, is skipped"""
+    config = stored_cameras(
+        broken={
+            "driver": "Humpty Dumpty",
+            "parameter": "Driver error",
+        },
+        working={
+            "driver": "Humpty Dumpty",
+            "parameter": "fine",
+        },
+    )
+    controller = CameraController(Mock(), "", Mock())
+
+    configurator = CameraConfigurator(controller,
+                                      config,
+                                      "/dev/null",
+                                      drivers=[DummyDriver],
+                                      auto_detect=False)
+
+    assert not configurator.is_connected("broken")
+    assert "broken" not in controller
+    assert "broken" in configurator.stored
+    assert config.has_section("camera::broken")
+    assert configurator.is_connected("working")
+    assert "working" in controller
+    assert "Setting up the camera broken has failed" in caplog.text
+
+
+@pytest.mark.parametrize("failing_call", ["set_rotation", "trigger"])
+# Real drivers keep their config made of strings, GoodDriver.set_resolution
+# does not
+@patch.object(GoodDriver, "set_resolution", new=lambda *_: None)
+def test_failed_setup_disconnects_the_camera(failing_call):
+    """No matter where the setup fails, the camera is not left connected
+    and it's set up again during the next load"""
+    config = stored_cameras(cam=good_camera())
+    controller = CameraController(Mock(), "", Mock())
+    with patch.object(GoodDriver, failing_call, side_effect=OSError):
+        configurator = CameraConfigurator(controller,
+                                          config,
+                                          "/dev/null",
+                                          drivers=[GoodDriver],
+                                          auto_detect=False)
+        assert not configurator.is_connected("cam")
+        assert "cam" not in controller
+
+    with patch.object(GoodDriver, "trigger"):
+        configurator.load_cameras()
+
+    assert configurator.is_connected("cam")
+    assert "cam" in controller
+
+
+def test_invalid_setting_disconnects_the_camera():
+    """A setting which can't be parsed doesn't leave the camera connected,
+    nothing disconnects the driver on its own in this case"""
+    config = stored_cameras(cam=good_camera(rotation="left"))
+    controller = CameraController(Mock(), "", Mock())
+
+    configurator = CameraConfigurator(controller,
+                                      config,
+                                      "/dev/null",
+                                      drivers=[GoodDriver],
+                                      auto_detect=False)
+
+    assert not configurator.is_connected("cam")
+    assert "cam" not in controller
 
 
 def test_configurator_remove():

@@ -330,7 +330,9 @@ class CameraConfigurator:
     def _load_driver(self, camera_id: str, config: Dict[str, str]) -> None:
         """Loads the camera's driver and if the camera's config is not
         conflicting with any detected one, tries connecting to it.
-         If all goes well, passes the it to the CameraController as working"""
+         If all goes well, passes the it to the CameraController as working.
+        A camera which fails to be set up is left disconnected, so it's
+        tried again during the next load"""
         driver = self.drivers[config["driver"]]
         config_hash = driver.get_config_hash(config)
 
@@ -346,10 +348,17 @@ class CameraConfigurator:
         loaded_driver.connect()
 
         if loaded_driver.is_connected:
-            camera = Camera(loaded_driver)
-            self.camera_controller.add_camera(camera)
-            # Take the first photo right away
-            camera.trigger_a_photo()
+            try:
+                camera = Camera(loaded_driver)
+                self.camera_controller.add_camera(camera)
+                # Take the first photo right away
+                camera.trigger_a_photo()
+            except Exception:  # pylint: disable=broad-except
+                log.exception("Setting up the camera %s has failed",
+                              config.get("name", camera_id))
+                # A failed setting has disconnected the camera already
+                if loaded_driver.is_connected:
+                    loaded_driver.disconnect()
 
     def _store_config(self, camera_id: str, config: Dict[str, str]) -> None:
         """Stores the config given to it, doesn't validate"""
