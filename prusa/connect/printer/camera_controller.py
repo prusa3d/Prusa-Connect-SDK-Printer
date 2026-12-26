@@ -143,12 +143,16 @@ class CameraController:
     def trigger_pile(self, scheme: TriggerScheme) -> None:
         """Triggers a pile of cameras (cameras are piled by their trigger
         scheme)"""
-        for camera in self._trigger_piles[scheme]:
+        # A failing camera gets removed from the pile, iterate over a copy
+        for camera in list(self._trigger_piles[scheme]):
             try:
                 camera.trigger_a_photo()
             except CameraBusy:
                 log.warning("Skipping camera %s because it's busy",
                             camera.name)
+            except Exception:  # pylint: disable=broad-except
+                log.exception("Triggering the camera %s has failed",
+                              camera.name)
 
     def scheme_handler(self, camera: Camera, old: TriggerScheme,
                        new: TriggerScheme) -> None:

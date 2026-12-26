@@ -653,6 +653,28 @@ def test_camera_controller():
     assert camera_abc in controller._trigger_piles[TriggerScheme.EACH_LAYER]
 
 
+def test_trigger_pile_survives_a_broken_camera(caplog):
+    """A camera failing or disappearing while triggered neither raises, nor
+    stops the other cameras from being triggered"""
+    controller = CameraController(Mock(), "", Mock())
+    cameras = [Mock(trigger_scheme=TriggerScheme.EACH_LAYER) for _ in range(3)]
+    for number, camera in enumerate(cameras):
+        camera.camera_id = camera.name = f"camera {number}"
+        controller.add_camera(camera)
+
+        def trigger(camera_id=camera.camera_id):
+            controller.remove_camera(camera_id)
+            raise OSError("Gone")
+
+        camera.trigger_a_photo.side_effect = trigger
+
+    controller.layer_trigger()
+
+    for camera in cameras:
+        camera.trigger_a_photo.assert_called_once_with()
+    assert "Triggering the camera camera 0 has failed" in caplog.text
+
+
 def test_passing_printer_uuid():
     """Test that we can reliably pass a printer UUID
     through the photo call chain"""

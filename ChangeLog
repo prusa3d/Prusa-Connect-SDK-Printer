@@ -7,6 +7,8 @@ ChangeLog
     * A camera added with a new config replaces the stored settings, the
       old ones don't come back after a restart. The registration token is
       kept
+    * A camera failing to be triggered is logged, it doesn't stop the print
+      or the other cameras
     * Lazy File Protocol is the only file protocol now. The old one with
       the whole file tree in INFO and MEDIUM_INSERTED is removed.
         - INFO has storages instead of files
